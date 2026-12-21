@@ -9,20 +9,36 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Özellikler
 
-- **Görev çubuğu entegrasyonu:** Görev çubuğunun arama alanını takip ederek üzerine veya boşluğa hizalanır; yazı yazdıkça otomatik genişler (`AutoExpand`).
-- **Çoklu sağlayıcı desteği:** Sağ tık menüsünden **Gemini** (`agy`), **Claude** (`claude`) ve **ChatGPT** (`codex`) arasında geçiş yapabilir; her sağlayıcı kendi logosunu ve kenarlık renk paletini kullanır.
-- **Canlı Hızlı Yanıt penceresi (`QuickAnswerWindow`):** Desteklenen CLI araçları üzerinden akışkan (NDJSON stream) yanıtları zengin **Markdown** (başlık, liste, kopyala butonlu kod blokları) ve **çok turlu sohbet geçmişi** ile gösterir; **`>_ Terminal`** butonuyla mevcut konuşmayı Windows Terminal / PowerShell içinde etkileşimli olarak devam ettirebilir, **📌 Sabitle** ile pencereyi açık tutabilir ve pencere erken kapatıldığında arka plan işlem ağacını Win32 Job Object ile anında sonlandırır.
+- **Görev çubuğu entegrasyonu:** Görev çubuğunun arama alanını takip ederek üzerine veya boşluğa hizalanır; yazı yazdıkça otomatik genişler (`AutoExpand`). Uyku/uyanma (sleep/wake) sonrasında görev çubuğu ve kısayol bağlantısını otomatik kurtarır.
+- **Çoklu sağlayıcı desteği & imza renkler:** Sağ tık menüsü, boşken `Tab` veya `Ctrl + 1·2·3` ile **Gemini** (`agy`), **Claude** (`claude`) ve **ChatGPT** (`codex`) arasında anında geçiş yapabilir; her sağlayıcı kendi logosunu, vurgu imzasını ve kenarlık renk paletini kullanır.
+- **Canlı Hızlı Yanıt penceresi (`QuickAnswerWindow`):**
+  - Desteklenen CLI araçları üzerinden akışkan (NDJSON stream) yanıtları zengin **Markdown** (başlık, liste, tek tıkla kopyalanabilen kod blokları) ile sunar.
+  - **Satır içi çok turlu takip kutusu** sayesinde pencereyi kapatmadan aynı sohbete devam edebilirsiniz.
+  - **`>_ Terminal`** butonu mevcut konuşmayı Windows Terminal / PowerShell içinde etkileşimli olarak sürdürür.
+  - **📌 Sabitle & sürüklenebilir başlık** ile pencereyi ekranda istediğiniz yere taşıyıp açık tutabilirsiniz.
+  - **Görünmez Win32 masaüstü CLI izolasyonu** ile arka plan komutları ekranda siyah pencere parlaması olmadan çalışır; pencere erken kapatıldığında işlem ağacı Win32 Job Object ile anında sonlandırılır.
 - **Masaüstü otomasyon akışı:** İsteğe bağlı olarak masaüstü istemcisini açıp panoyu (metin dışı veriler dahil) koruyarak yapıştırma/gönderim ve yeni sohbet başlatma işlemlerini yürütür.
 - **Anlık önizleme balonu (`PreviewBubbleWindow`):**
   - **Matematik:** Güvenli ifade ayrıştırıcı (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) ve yüzde ifadeleri (`15% of 800`, `800'ün %15'i`).
   - **Birim dönüştürme:** Uzunluk, kütle, sıcaklık, veri boyutu (1024 tabanlı) ve zaman birimleri (`100 km to mi`, `100 km->mi`).
   - **URL algılama:** Bağlantılar (`localhost` dahil) için uygulama içi güvenli içerik çekimi ile tüm sağlayıcılarda hızlı özetleme veya Türkçeye çevirme.
 - **Çok satırlı giriş, sesli giriş & genel kısayol:** Çok satırlı giriş penceresi (`MultilineInputWindow`), sağlayıcıdan bağımsız **`Win + H` Windows Sesle Yazma** mikrofon butonu ve her yerden çubuğa odaklanan **`Ctrl + Shift + Space`** genel kısayolu.
-- **6 tema seçeneği (tüm pencerelerde):** `GeminiGlass` (yarı saydam cam), `Auto` (Windows 11 koyu/açık otomatik), `OledBlack`, `NeonPurple`, `IceWhite`, `SystemAccent` (Windows vurgu rengi) — ana çubuk ve tüm açılır pencerelere canlı uygulanır.
+- **Tam Açık/Koyu tema uyumu (6 tema):** `GeminiGlass` (yarı saydam cam), `Auto` (Windows 11 koyu/açık otomatik), `OledBlack`, `NeonPurple`, `IceWhite` ve `SystemAccent` (Windows vurgu rengi) — ana çubuk, açılır pencereler ve **Ayarlar penceresi** dahil tüm yüzeylere canlı önizleme ile uygulanır.
 - **Görsel efektler:** Aurora kenarlık, manyetik logo, akıcı imleç (`SmoothCaret`), parıltı dağılma efekti (`SparkleDissolve`) ve özelleştirilebilir yazma/düşme hızları.
 - **Bağlama duyarlı dinamik placeholder'lar:** Günün saatine ve öndeki aktif uygulamaya (kodlama, tarayıcı, yazma, tablo, iletişim, medya) göre önerilen metinleri otomatik günceller.
 - **Pil ve oyun modu (`PowerAndGameMonitorService`):** Saf Win32 (`GetSystemPowerStatus` + `CreateToolhelp32Snapshot`) kullanarak pilde animasyonları kısar; tam ekran D3D veya bilinen oyunlar algılandığında animasyonları duraklatır (DND).
-- **Saf Win32 sistem tepsisi, ayarlar ve DPI:** WinForms bağımlılığı olmadan `Shell_NotifyIconW` sistem tepsisi menüsü, CLI durum kontrolüne sahip ayarlar penceresi, tekil `HKCU\Run` otomatik başlatma ve Per-Monitor V2 DPI desteği.
+- **Saf Win32 sistem tepsisi, ayarlar ve DPI:** WinForms bağımlılığı olmadan `Shell_NotifyIconW` sistem tepsisi menüsü, CLI durum kontrolüne sahip ayarlar penceresi, tekil `HKCU\Run` otomatik başlatma, Per-Monitor V2 DPI desteği ve **`140+` birim testi**.
+
+### Klavye Kısayolları
+
+| Kısayol | İşlev |
+| :--- | :--- |
+| `Ctrl + Shift + Space` | Her yerden çubuğa odaklan |
+| `↑` / `↓` | Önceki istem geçmişinde gezin |
+| `Tab` (boşken) / `Ctrl + 1·2·3` | Sağlayıcı değiştir (Gemini / Claude / ChatGPT) |
+| `Shift + Enter` | Çok satırlı editör / yeni satır |
+| `Alt + Enter` | Masaüstü Gemini uygulaması |
+| `Ctrl + Shift + C` | Hızlı Yanıt'ta son yanıtı kopyala |
 
 ### Sistem Kaynak Kullanımı (Ölçüm Raporu)
 
@@ -70,7 +86,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.1.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.2.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -82,10 +98,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.1.0
+.\installer\build-installer.ps1 -Version 1.2.0
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.1.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.2.0 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -127,20 +143,36 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Features
 
-- **Taskbar integration:** Tracks the Windows taskbar search slot and expands smoothly as you type (`AutoExpand`).
-- **Multi-provider support:** Switch between **Gemini** (`agy`), **Claude** (`claude`), and **ChatGPT** (`codex`) from the context menu, each with its own icon and aurora border palette.
-- **Quick Answer popup (`QuickAnswerWindow`):** Streams live NDJSON responses with native **Markdown** formatting (headings, lists, code blocks with 1-click copy) and **multi-turn history**, includes a **`>_ Terminal`** button to resume the active session interactively in Windows Terminal / PowerShell, supports **📌 Pin**, and terminates background process trees via a Win32 Job Object if closed early.
+- **Taskbar integration:** Tracks the Windows taskbar search slot and expands smoothly as you type (`AutoExpand`). Includes automatic sleep/wake recovery for taskbar tracking and hotkey registration.
+- **Multi-provider support & accent signatures:** Switch instantly between **Gemini** (`agy`), **Claude** (`claude`), and **ChatGPT** (`codex`) via the context menu, `Tab` when empty, or `Ctrl + 1·2·3` — each with its own icon, accent signature, and aurora border palette.
+- **Quick Answer popup (`QuickAnswerWindow`):**
+  - Streams live NDJSON responses with native **Markdown** formatting (headings, lists, and code blocks with 1-click copy).
+  - **Inline multi-turn follow-up box** lets you continue the conversation without closing the popup.
+  - **`>_ Terminal`** button resumes the active session interactively in Windows Terminal / PowerShell.
+  - **📌 Pin & draggable header** lets you move the window anywhere and keep it open on top.
+  - **Zero-flash hidden Win32 desktop CLI isolation** prevents console window flashes during background CLI runs; closing early immediately terminates the process tree via a Win32 Job Object.
 - **Desktop automation:** Optionally launches the desktop client and performs clipboard-preserving (including non-text formats) paste/submit and new-chat actions.
 - **Instant preview bubble (`PreviewBubbleWindow`):**
   - **Math:** Safe recursive-descent expression parser (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) plus percentage expressions (`15% of 800`, `800'ün %15'i`).
   - **Unit conversions:** Length, mass, temperature, binary data size (base-1024), and time units (`100 km to mi`, `100 km->mi`).
   - **URL detection:** Safely fetches readable page text in-app for quick summarize and translate actions across all providers (`localhost` supported).
 - **Multiline, voice input & global hotkey:** Multiline input dialog (`MultilineInputWindow`), provider-agnostic **`Win + H` Windows Voice Typing** microphone button, and **`Ctrl + Shift + Space`** global focus shortcut.
-- **6 built-in themes (across all windows):** `GeminiGlass`, `Auto` (follows Windows 11 dark/light mode), `OledBlack`, `NeonPurple`, `IceWhite`, and `SystemAccent` applied consistently to the bar and all popups.
+- **Full Light/Dark theme parity (6 themes):** `GeminiGlass`, `Auto` (follows Windows 11 dark/light mode), `OledBlack`, `NeonPurple`, `IceWhite`, and `SystemAccent` applied with live preview across the bar, popups, and **Settings window**.
 - **Visual effects:** Aurora border, magnetic logo, smooth caret, sparkle dissolve, and configurable typing/drop timings.
 - **Context-aware dynamic placeholders:** Rotates suggestions based on the time of day and foreground app category (coding, browser, writing, spreadsheet, communication, media).
 - **Power & game monitor (`PowerAndGameMonitorService`):** Uses pure Win32 (`GetSystemPowerStatus` + `CreateToolhelp32Snapshot`) to throttle animations on battery and pause automatically (DND) during fullscreen D3D or known games.
-- **Pure Win32 tray icon, settings & DPI:** Zero-WinForms `Shell_NotifyIconW` system tray menu, settings dialog with live CLI readiness indicators, single `HKCU\Run` startup registration, and Per-Monitor V2 DPI support.
+- **Pure Win32 tray icon, settings & DPI:** Zero-WinForms `Shell_NotifyIconW` system tray menu, settings dialog with live CLI readiness indicators, single `HKCU\Run` startup registration, Per-Monitor V2 DPI support, and **`140+` unit tests**.
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + Shift + Space` | Focus the bar from anywhere |
+| `↑` / `↓` | Browse previous prompt history |
+| `Tab` (when empty) / `Ctrl + 1·2·3` | Switch provider (Gemini / Claude / ChatGPT) |
+| `Shift + Enter` | Open multiline editor / insert newline |
+| `Alt + Enter` | Send to desktop Gemini app |
+| `Ctrl + Shift + C` | Copy the latest reply in Quick Answer |
 
 ### System Resource Usage (Benchmark Report)
 
@@ -188,7 +220,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.1.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.2.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -200,10 +232,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.1.0
+.\installer\build-installer.ps1 -Version 1.2.0
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.1.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.2.0 -FrameworkDependent
 ```
 
 ### Build, Run & Publish
