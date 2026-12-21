@@ -32,7 +32,6 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
-AppMutex=Local\Yakishi_GeminiTaskbar_SingleInstance
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -73,9 +72,49 @@ Type: filesandordirs; Name: "{app}"
 Type: files; Name: "{userstartup}\GeminiTaskbar.lnk"
 
 [Code]
+const
+  WM_CLOSE = $0010;
+
+procedure CloseRunningApp;
+var
+  Hwnd: HWND;
+  Retries: Integer;
+  ResultCode: Integer;
+begin
+  Hwnd := FindWindowByWindowName('{#MyAppName}');
+  if Hwnd <> 0 then
+  begin
+    PostMessage(Hwnd, WM_CLOSE, 0, 0);
+    Retries := 0;
+    while (Retries < 20) and (FindWindowByWindowName('{#MyAppName}') <> 0) do
+    begin
+      Sleep(100);
+      Retries := Retries + 1;
+    end;
+  end;
+
+  if FindWindowByWindowName('{#MyAppName}') <> 0 then
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(150);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunningApp;
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  CloseRunningApp;
+  Result := True;
+end;
+
 function TryParseOriginalMode(const JsonText: string; var Mode: Cardinal): Boolean;
 var
-  KeyPos, ColonPos, StartPos, EndPos: Integer;
+  KeyPos, ColonPos, StartPos, EndPos, Parsed: Integer;
   NumStr: string;
   Ch: Char;
 begin
@@ -104,7 +143,9 @@ begin
 
   if EndPos = StartPos then Exit;
   NumStr := Copy(JsonText, StartPos, EndPos - StartPos);
-  Mode := StrToIntDef(NumStr, 0);
+  Parsed := StrToIntDef(NumStr, -1);
+  if (Parsed < 0) or (Parsed > 3) then Exit;
+  Mode := Cardinal(Parsed);
   Result := True;
 end;
 
@@ -118,6 +159,7 @@ begin
 
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#MyAppName}');
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', '{#MyAppName}');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder', 'GeminiTaskbar.lnk');
 
   BackupPath := ExpandConstant('{localappdata}\Yakishi\GeminiTaskbar\search_slot_backup.json');
   if FileExists(BackupPath) then
