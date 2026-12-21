@@ -28,8 +28,12 @@ public partial class PreviewBubbleWindow : Window
     private QuickPreviewResult? _currentResult;
     private long _animGeneration;
     private bool _isHiding;
+    private bool _allowClose;
+    private System.Windows.Media.Brush _defaultHintBrush = DefaultHintBrush;
+    private System.Windows.Media.Brush _hoverOverlayBrush = HoverOverlayBrush;
 
     public event Action<string>? ActionPromptSelected;
+    public event Action<string, bool>? UrlActionRequested;
 
     public PreviewBubbleWindow()
     {
@@ -40,6 +44,49 @@ public partial class PreviewBubbleWindow : Window
             Interval = TimeSpan.FromMilliseconds(1100)
         };
         _copiedResetTimer.Tick += OnCopiedResetTick;
+        Closing += OnWindowClosing;
+    }
+
+    public void ForceClose()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            HidePreview();
+        }
+    }
+
+    public void ApplyTheme(BarThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+
+        CardBorder.Background = palette.PopupSurface;
+        CardBorder.BorderBrush = palette.PopupBorder;
+        PrimaryResultText.Foreground = palette.TextForeground;
+        UrlDomainText.Foreground = palette.TextForeground;
+
+        _defaultHintBrush = palette.PopupSecondaryText;
+        _hoverOverlayBrush = palette.IsDark
+            ? HoverOverlayBrush
+            : CreateFrozenBrush(0x12, 0x10, 0x18, 0x28);
+
+        SecondaryHintText.Foreground = _defaultHintBrush;
+        ValueIconPath.Fill = palette.PopupAccentBrush;
+        UrlIconPath.Fill = palette.PopupAccentBrush;
+
+        SummarizeButton.Background = palette.PopupButtonBackground;
+        SummarizeButton.BorderBrush = palette.PopupAccentBrush;
+        SummarizeButton.Foreground = palette.TextForeground;
+
+        TranslateButton.Background = palette.PopupButtonBackground;
+        TranslateButton.BorderBrush = palette.PopupBorder;
+        TranslateButton.Foreground = palette.PopupMutedText;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -53,7 +100,12 @@ public partial class PreviewBubbleWindow : Window
         NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
-    public void ShowPreview(QuickPreviewResult result, TaskbarSnapshot? snapshot, int gapPx)
+    public void ShowPreview(
+        QuickPreviewResult result,
+        TaskbarSnapshot? snapshot,
+        int gapPx,
+        bool anchorAboveBar = true,
+        PixelRect? liveBarRect = null)
     {
         if (result is null || result.Kind == QuickPreviewKind.None)
         {
@@ -99,7 +151,7 @@ public partial class PreviewBubbleWindow : Window
             SecondaryHintText.Text = string.IsNullOrWhiteSpace(result.SecondaryHint)
                 ? "Kopyalamak için tıkla"
                 : result.SecondaryHint;
-            SecondaryHintText.Foreground = DefaultHintBrush;
+            SecondaryHintText.Foreground = _defaultHintBrush;
         }
 
         if (wasHidden)
@@ -119,7 +171,7 @@ public partial class PreviewBubbleWindow : Window
         double contentWidth = ActualWidth > 0 ? ActualWidth : DesiredSize.Width;
         double contentHeight = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
 
-        PositionAboveTaskbar(snapshot, contentWidth, contentHeight, gapPx);
+        PositionAboveTaskbar(snapshot, contentWidth, contentHeight, gapPx, anchorAboveBar, liveBarRect);
 
         if (wasHidden)
         {
@@ -168,11 +220,18 @@ public partial class PreviewBubbleWindow : Window
         CardTranslate.BeginAnimation(TranslateTransform.YProperty, slideDown);
     }
 
-    private void PositionAboveTaskbar(TaskbarSnapshot? snapshot, double widthDip, double heightDip, int gapPx)
+    private void PositionAboveTaskbar(
+        TaskbarSnapshot? snapshot,
+        double widthDip,
+        double heightDip,
+        int gapPx,
+        bool anchorAboveBar,
+        PixelRect? liveBarRect)
     {
         int safeGap = Math.Max(0, gapPx);
+        PixelRect anchorRect = liveBarRect ?? snapshot?.BarRect ?? default;
 
-        if (snapshot is not null && !snapshot.BarRect.IsEmpty)
+        if (snapshot is not null && !anchorRect.IsEmpty)
         {
             double dpiScale = snapshot.DpiScale > 0.1 ? snapshot.DpiScale : 1.0;
             int shadowMarginPx = (int)Math.Round(ShadowMarginDip * dpiScale);
@@ -181,12 +240,13 @@ public partial class PreviewBubbleWindow : Window
 
             int adjustedGapPx = safeGap - shadowMarginPx;
             PixelRect targetRect = OverlayLayoutCalculator.ComputeOverlayPosition(
-                snapshot.BarRect,
+                anchorRect,
                 snapshot.TaskbarRect,
                 snapshot.WorkArea,
                 widthPx,
                 heightPx,
-                adjustedGapPx);
+                adjustedGapPx,
+                anchorAboveBar);
 
             var (leftDip, topDip, _, _) = OverlayLayoutCalculator.PixelsToDips(targetRect, dpiScale);
             Left = leftDip;
@@ -240,7 +300,7 @@ public partial class PreviewBubbleWindow : Window
 
     private void ValuePanel_MouseEnter(object sender, MouseEventArgs e)
     {
-        ValuePanel.Background = HoverOverlayBrush;
+        ValuePanel.Background = _hoverOverlayBrush;
     }
 
     private void ValuePanel_MouseLeave(object sender, MouseEventArgs e)
@@ -281,31 +341,47 @@ public partial class PreviewBubbleWindow : Window
         SecondaryHintText.Text = string.IsNullOrWhiteSpace(_currentResult.SecondaryHint)
             ? "Kopyalamak için tıkla"
             : _currentResult.SecondaryHint;
-        SecondaryHintText.Foreground = DefaultHintBrush;
+        SecondaryHintText.Foreground = _defaultHintBrush;
     }
 
     private void SummarizeButton_Click(object sender, RoutedEventArgs e)
     {
+        string? url = _currentResult?.CopyText;
         string? prompt = _currentResult?.SuggestedPrompt;
-        if (string.IsNullOrWhiteSpace(prompt))
+        if (string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(prompt))
         {
             return;
         }
 
         HidePreview();
-        ActionPromptSelected?.Invoke(prompt);
+        if (UrlActionRequested is not null && !string.IsNullOrWhiteSpace(url))
+        {
+            UrlActionRequested.Invoke(url, false);
+        }
+        else if (!string.IsNullOrWhiteSpace(prompt))
+        {
+            ActionPromptSelected?.Invoke(prompt);
+        }
     }
 
     private void TranslateButton_Click(object sender, RoutedEventArgs e)
     {
+        string? url = _currentResult?.CopyText;
         string? prompt = _currentResult?.SecondarySuggestedPrompt;
-        if (string.IsNullOrWhiteSpace(prompt))
+        if (string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(prompt))
         {
             return;
         }
 
         HidePreview();
-        ActionPromptSelected?.Invoke(prompt);
+        if (UrlActionRequested is not null && !string.IsNullOrWhiteSpace(url))
+        {
+            UrlActionRequested.Invoke(url, true);
+        }
+        else if (!string.IsNullOrWhiteSpace(prompt))
+        {
+            ActionPromptSelected?.Invoke(prompt);
+        }
     }
 
     private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)

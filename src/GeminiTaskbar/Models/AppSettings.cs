@@ -79,6 +79,8 @@ public sealed class AppSettings
 
     public bool EnableSparkleDissolve { get; set; } = true;
 
+    public bool EnableGlobalHotkey { get; set; } = true;
+
     public static List<string> CreateDefaultPlaceholders() =>
     [
         "Gemini'ye sor...",
@@ -130,7 +132,8 @@ public sealed class AppSettings
         EnableAuroraBorder = EnableAuroraBorder,
         EnableMagneticLogo = EnableMagneticLogo,
         EnableSmoothCaret = EnableSmoothCaret,
-        EnableSparkleDissolve = EnableSparkleDissolve
+        EnableSparkleDissolve = EnableSparkleDissolve,
+        EnableGlobalHotkey = EnableGlobalHotkey
     };
 
     public void Normalize()
@@ -174,7 +177,7 @@ public sealed class AppSettings
         ActiveProvider = ActiveProvider?.Trim().ToLowerInvariant() switch
         {
             "claude" => "Claude",
-            "chatgpt" or "codex" => "ChatGpt",
+            "chatgpt" or "codex" or "openai" => "ChatGpt",
             _ => "Gemini"
         };
 

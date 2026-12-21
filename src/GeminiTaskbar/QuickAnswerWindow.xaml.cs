@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -17,18 +18,29 @@ namespace GeminiTaskbar;
 
 public partial class QuickAnswerWindow : Window
 {
+    private static readonly ConcurrentDictionary<string, BitmapImage> LogoCache = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly AgyClientService _agyService;
+    private readonly TerminalSessionLauncher _terminalLauncher = new();
     private readonly StringBuilder _responseBuilder = new();
+    private readonly List<ConversationTurn> _completedTurns = [];
     private readonly DispatcherTimer _copyResetTimer;
+    private readonly DispatcherTimer _streamRenderTimer;
     private readonly Storyboard? _loadingStoryboard;
 
+    private BarThemePalette _theme = ThemeService.Resolve("GeminiGlass");
     private CancellationTokenSource? _streamCts;
     private TaskbarSnapshot? _lastSnapshot;
     private PixelRect? _lastBarOverride;
     private int _lastGapPx = 8;
+    private bool _anchorAboveBar = true;
     private long _requestGeneration;
     private long _visibilityGeneration;
+    private long _dismissCheckGeneration;
     private bool _isHiding;
+    private bool _isPinned;
+    private bool _allowClose;
+    private bool _renderDirty;
     private DateTime _suppressOutsideDismissUntilUtc = DateTime.MinValue;
     private string? _conversationId;
     private string _currentPrompt = string.Empty;
@@ -40,7 +52,8 @@ public partial class QuickAnswerWindow : Window
     public IntPtr WindowHandle { get; private set; }
     public IntPtr PartnerBarHwnd { get; set; }
     public AiProvider CurrentProvider => _currentProvider;
-    public bool HasActiveConversation => Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(_conversationId);
+    public bool HasActiveConversation => Visibility == Visibility.Visible
+        && (!string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt));
 
     public event Action<string>? OpenInGeminiAppRequested;
     public event Action? NewChatRequested;
@@ -64,9 +77,28 @@ public partial class QuickAnswerWindow : Window
             CopyButton.Content = "Kopyala";
         };
 
+        // Batch streaming Markdown rebuilds at ~30 FPS to avoid O(N^2) layout churn per token.
+        _streamRenderTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(33)
+        };
+        _streamRenderTimer.Tick += (_, _) =>
+        {
+            if (!_renderDirty)
+            {
+                _streamRenderTimer.Stop();
+                return;
+            }
+
+            _renderDirty = false;
+            RenderConversationDocument(autoScrollIfNearBottom: true);
+        };
+
         SizeChanged += OnPopupSizeChanged;
         Deactivated += OnWindowDeactivated;
         Closing += OnWindowClosing;
+
+        ApplyTheme(_theme);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -80,12 +112,40 @@ public partial class QuickAnswerWindow : Window
         NativeMethods.SetWindowLongPtr(WindowHandle, NativeMethods.GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
-    public void PositionAboveBar(TaskbarSnapshot? snapshot, int gapPx, PixelRect? liveBarRect = null)
+    public void ForceClose()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    public void ApplyTheme(BarThemePalette palette)
+    {
+        _theme = palette;
+        Resources["CardSurfaceBrush"] = palette.PopupSurface;
+        Resources["CardBorderBrush"] = palette.PopupBorder;
+        Resources["DividerBrush"] = palette.PopupDivider;
+        Resources["PromptChipBrush"] = palette.PopupChipBackground;
+        Resources["PromptChipBorderBrush"] = palette.PopupChipBorder;
+        Resources["PrimaryTextBrush"] = palette.TextForeground;
+        Resources["SecondaryTextBrush"] = palette.PopupSecondaryText;
+        Resources["MutedTextBrush"] = palette.PopupMutedText;
+        Resources["AccentBrush"] = palette.PopupAccentBrush;
+
+        UpdateProviderLogo();
+
+        if (_completedTurns.Count > 0 || _responseBuilder.Length > 0)
+        {
+            RenderConversationDocument(autoScrollIfNearBottom: false);
+        }
+    }
+
+    public void PositionAboveBar(TaskbarSnapshot? snapshot, int gapPx, PixelRect? liveBarRect = null, bool anchorAboveBar = true)
     {
         _lastSnapshot = snapshot;
         _lastBarOverride = liveBarRect;
         _lastGapPx = Math.Max(0, gapPx);
-        ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride);
+        _anchorAboveBar = anchorAboveBar;
+        ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride, _anchorAboveBar);
     }
 
     public void StartPrompt(
@@ -95,9 +155,10 @@ public partial class QuickAnswerWindow : Window
         string exePath,
         TaskbarSnapshot? snapshot,
         int gapPx,
-        PixelRect? liveBarRect = null)
+        PixelRect? liveBarRect = null,
+        bool anchorAboveBar = true)
     {
-        RunPromptInternal(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, keepConversation: false);
+        RunPromptInternal(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar, keepConversation: false);
     }
 
     public void ContinuePrompt(
@@ -107,10 +168,11 @@ public partial class QuickAnswerWindow : Window
         string exePath,
         TaskbarSnapshot? snapshot,
         int gapPx,
-        PixelRect? liveBarRect = null)
+        PixelRect? liveBarRect = null,
+        bool anchorAboveBar = true)
     {
         bool sameProvider = provider == _currentProvider;
-        RunPromptInternal(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, keepConversation: sameProvider);
+        RunPromptInternal(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar, keepConversation: sameProvider);
     }
 
     private void RunPromptInternal(
@@ -121,6 +183,7 @@ public partial class QuickAnswerWindow : Window
         TaskbarSnapshot? snapshot,
         int gapPx,
         PixelRect? liveBarRect,
+        bool anchorAboveBar,
         bool keepConversation)
     {
         if (string.IsNullOrWhiteSpace(prompt))
@@ -130,34 +193,31 @@ public partial class QuickAnswerWindow : Window
 
         CancelActiveStream();
 
+        if (keepConversation && !string.IsNullOrWhiteSpace(_currentPrompt) && _responseBuilder.Length > 0)
+        {
+            _completedTurns.Add(new ConversationTurn(_currentPrompt, _responseBuilder.ToString()));
+        }
+        else if (!keepConversation)
+        {
+            _completedTurns.Clear();
+            _conversationId = null;
+        }
+
         _currentProvider = provider;
         _currentModel = string.IsNullOrWhiteSpace(model) ? "gemini-4-hydrogen-low" : model.Trim();
         _currentExePath = string.IsNullOrWhiteSpace(exePath) ? "agy" : exePath.Trim();
 
-        if (!keepConversation)
-        {
-            _conversationId = null;
-        }
-
         HeaderTitleText.Text = AiProviderMetadata.DisplayName(_currentProvider);
         ModelBadgeText.Text = FormatShortModelName(_currentModel);
         OpenInGeminiButton.Visibility = _currentProvider == AiProvider.Gemini ? Visibility.Visible : Visibility.Collapsed;
-        try
-        {
-            ProviderLogoImage.Source = new BitmapImage(new Uri(AiProviderMetadata.LogoPackUri(_currentProvider, isDarkSurface: true)));
-        }
-        catch
-        {
-            // Keep existing logo if pack URI fails
-        }
+        UpdateProviderLogo();
         ResetCopyFeedback();
 
         bool wasHidden = Visibility != Visibility.Visible || _isHiding;
         _isHiding = false;
-        _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+        _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(600);
         long openVisGen = Interlocked.Increment(ref _visibilityGeneration);
 
-        // Cancel any in-flight close animation immediately
         RootCard.BeginAnimation(OpacityProperty, null);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
 
@@ -169,7 +229,7 @@ public partial class QuickAnswerWindow : Window
 
         PrepareForPrompt(prompt.Trim());
         UpdateLayout();
-        PositionAboveBar(snapshot, gapPx, liveBarRect);
+        PositionAboveBar(snapshot, gapPx, liveBarRect, anchorAboveBar);
 
         if (wasHidden)
         {
@@ -185,13 +245,13 @@ public partial class QuickAnswerWindow : Window
                     return;
                 }
 
-                ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride);
+                ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride, _anchorAboveBar);
                 PlayEntranceAnimation();
             });
         }
         else
         {
-            ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride);
+            ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride, _anchorAboveBar);
         }
 
         Activate();
@@ -200,14 +260,17 @@ public partial class QuickAnswerWindow : Window
 
     public void HideAndCancel()
     {
-        // Always cancel active CLI process immediately at t=0 so zero tokens are wasted
         CancelActiveStream();
         StopLoadingIndicator();
+        _streamRenderTimer.Stop();
         _copyResetTimer.Stop();
         CopyButton.Content = "Kopyala";
         StopButton.Visibility = Visibility.Collapsed;
 
         _conversationId = null;
+        _completedTurns.Clear();
+        _isPinned = false;
+        UpdatePinVisual();
 
         if (Visibility != Visibility.Visible)
         {
@@ -241,8 +304,9 @@ public partial class QuickAnswerWindow : Window
     {
         _currentPrompt = string.Empty;
         _responseBuilder.Clear();
+        _completedTurns.Clear();
         PromptChipText.Text = string.Empty;
-        ResponseTextBox.Clear();
+        ResponseViewer.Document = null;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
         RootCard.BeginAnimation(OpacityProperty, null);
@@ -252,30 +316,87 @@ public partial class QuickAnswerWindow : Window
         UpdateLayout();
     }
 
+    /// <summary>
+    /// Process- and cursor-aware outside-click guard.
+    /// Prevents accidental dismissal when clicking inside the chat window, dragging scrollbars,
+    /// opening right-click menus, or switching focus between the chat popup and the taskbar bar.
+    /// </summary>
     public void CheckDismissIfOutsideFocus()
     {
-        if (Visibility != Visibility.Visible || _isHiding) return;
+        if (Visibility != Visibility.Visible || _isHiding || _isPinned) return;
         if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc) return;
 
-        _ = Task.Delay(50).ContinueWith(_ =>
+        long checkGen = Interlocked.Increment(ref _dismissCheckGeneration);
+        _ = EvaluateOutsideFocusAsync(checkGen);
+    }
+
+    private async Task EvaluateOutsideFocusAsync(long checkGen)
+    {
+        await Task.Delay(80);
+        if (checkGen != _dismissCheckGeneration) return;
+
+        await Dispatcher.InvokeAsync(async () =>
         {
-            Dispatcher.BeginInvoke(() =>
+            if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned)
             {
-                if (Visibility != Visibility.Visible || _isHiding) return;
-                if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc) return;
-                if (IsActive) return;
+                return;
+            }
 
-                if (WindowHandle == IntPtr.Zero)
+            if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc || IsActive || IsKeyboardFocusWithin)
+            {
+                return;
+            }
+
+            if (WindowHandle == IntPtr.Zero)
+            {
+                WindowHandle = new WindowInteropHelper(this).Handle;
+            }
+
+            // Never close if the pointer is currently over the chat card or the taskbar pill.
+            if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 8) ||
+                NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 6))
+            {
+                return;
+            }
+
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+
+            // Windows 11 transiently reports IntPtr.Zero during clicks/transitions — wait once before deciding.
+            if (fg == IntPtr.Zero)
+            {
+                await Task.Delay(120);
+                if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned)
                 {
-                    WindowHandle = new WindowInteropHelper(this).Handle;
+                    return;
                 }
 
-                IntPtr fg = NativeMethods.GetForegroundWindow();
-                if (fg != WindowHandle && (PartnerBarHwnd == IntPtr.Zero || fg != PartnerBarHwnd))
+                if (IsActive || IsKeyboardFocusWithin ||
+                    NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 8) ||
+                    NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 6))
                 {
-                    HideAndCancel();
+                    return;
                 }
-            });
+
+                fg = NativeMethods.GetForegroundWindow();
+                if (fg == IntPtr.Zero)
+                {
+                    return;
+                }
+            }
+
+            if (fg == WindowHandle || (PartnerBarHwnd != IntPtr.Zero && fg == PartnerBarHwnd))
+            {
+                return;
+            }
+
+            // Keep open if focus moved to any window owned by our process (context menus, tooltips, settings).
+            _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
+            if (fgPid == (uint)Environment.ProcessId)
+            {
+                return;
+            }
+
+            HideAndCancel();
         });
     }
 
@@ -288,18 +409,29 @@ public partial class QuickAnswerWindow : Window
     {
         _currentPrompt = prompt;
         _responseBuilder.Clear();
+        _renderDirty = false;
+        _streamRenderTimer.Stop();
 
-        PromptChipText.Text = prompt;
-        PromptChipBorder.Visibility = Visibility.Visible;
+        if (_completedTurns.Count == 0)
+        {
+            PromptChipText.Text = prompt;
+            PromptChipBorder.Visibility = Visibility.Visible;
+            ResponseViewer.Document = null;
+        }
+        else
+        {
+            PromptChipBorder.Visibility = Visibility.Collapsed;
+            RenderConversationDocument(autoScrollIfNearBottom: true);
+        }
 
-        ResponseTextBox.Clear();
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
 
-        CopyButton.IsEnabled = false;
+        CopyButton.IsEnabled = _completedTurns.Count > 0;
         StopButton.Visibility = Visibility.Visible;
+        LoadingStatusText.Text = "Yanıt hazırlanıyor...";
         StartLoadingIndicator();
-        ResponseScrollViewer.ScrollToHome();
+        ResponseScrollViewer.ScrollToEnd();
     }
 
     private async Task SendToAgyAsync(string prompt)
@@ -338,13 +470,11 @@ public partial class QuickAnswerWindow : Window
                             CopyButton.IsEnabled = true;
                         }
 
-                        bool shouldAutoScroll = IsScrollNearBottom();
                         _responseBuilder.Append(delta);
-                        ResponseTextBox.Text = _responseBuilder.ToString();
-
-                        if (shouldAutoScroll)
+                        _renderDirty = true;
+                        if (!_streamRenderTimer.IsEnabled)
                         {
-                            ResponseScrollViewer.ScrollToEnd();
+                            _streamRenderTimer.Start();
                         }
                     });
                 },
@@ -355,6 +485,16 @@ public partial class QuickAnswerWindow : Window
                         if (generation == _requestGeneration && !cts.IsCancellationRequested)
                         {
                             _conversationId = id;
+                        }
+                    });
+                },
+                status =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (generation == _requestGeneration && !cts.IsCancellationRequested && !string.IsNullOrWhiteSpace(status))
+                        {
+                            LoadingStatusText.Text = status;
                         }
                     });
                 },
@@ -372,9 +512,16 @@ public partial class QuickAnswerWindow : Window
 
             StopLoadingIndicator();
             StopButton.Visibility = Visibility.Collapsed;
+            _streamRenderTimer.Stop();
+            _renderDirty = false;
 
             if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
+                if (_responseBuilder.Length > 0)
+                {
+                    RenderConversationDocument(autoScrollIfNearBottom: true);
+                }
+
                 ShowError(result.ErrorMessage);
                 return;
             }
@@ -382,14 +529,10 @@ public partial class QuickAnswerWindow : Window
             if (_responseBuilder.Length == 0 && !string.IsNullOrEmpty(result.FinalResponse))
             {
                 _responseBuilder.Append(result.FinalResponse);
-                ResponseTextBox.Text = result.FinalResponse;
-                CopyButton.IsEnabled = true;
-                ResponseScrollViewer.ScrollToEnd();
             }
-            else
-            {
-                CopyButton.IsEnabled = _responseBuilder.Length > 0;
-            }
+
+            RenderConversationDocument(autoScrollIfNearBottom: true);
+            CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;
         }
         catch (OperationCanceledException)
         {
@@ -401,6 +544,7 @@ public partial class QuickAnswerWindow : Window
             {
                 StopLoadingIndicator();
                 StopButton.Visibility = Visibility.Collapsed;
+                _streamRenderTimer.Stop();
                 ShowError($"Yanıt alınırken hata oluştu: {ex.Message}");
             }
         }
@@ -415,18 +559,45 @@ public partial class QuickAnswerWindow : Window
         }
     }
 
-    private void ApplyAnchorPosition(TaskbarSnapshot? snapshot, int gapPx, PixelRect? liveBarRect)
+    private void RenderConversationDocument(bool autoScrollIfNearBottom)
+    {
+        bool shouldScroll = autoScrollIfNearBottom && IsScrollNearBottom();
+
+        var turns = new List<ConversationTurn>(_completedTurns.Count + 1);
+        turns.AddRange(_completedTurns);
+        if (!string.IsNullOrWhiteSpace(_currentPrompt) || _responseBuilder.Length > 0)
+        {
+            turns.Add(new ConversationTurn(_currentPrompt, _responseBuilder.ToString()));
+        }
+
+        PromptChipBorder.Visibility = turns.Count <= 1 && !string.IsNullOrWhiteSpace(_currentPrompt)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        ResponseViewer.Document = MarkdownFlowDocumentBuilder.BuildConversationDocument(turns, _theme);
+
+        if (shouldScroll)
+        {
+            ResponseScrollViewer.ScrollToEnd();
+        }
+    }
+
+    private void ApplyAnchorPosition(TaskbarSnapshot? snapshot, int gapPx, PixelRect? liveBarRect, bool anchorAboveBar)
     {
         double widthDip = ActualWidth > 1 ? ActualWidth : Width;
         double heightDip = ActualHeight > 1
             ? ActualHeight
-            : Math.Clamp(DesiredSize.Height > 1 ? DesiredSize.Height : 200, 110, MaxHeight);
+            : Math.Clamp(DesiredSize.Height > 1 ? DesiredSize.Height : 220, 120, MaxHeight);
 
         if (snapshot is null)
         {
             Rect workArea = SystemParameters.WorkArea;
-            Left = Math.Max(workArea.Left + 8, workArea.Left + 16);
-            Top = Math.Max(workArea.Top + 8, workArea.Bottom - heightDip - gapPx);
+            Left = anchorAboveBar
+                ? Math.Max(workArea.Left + 8, workArea.Left + 16)
+                : workArea.Left + Math.Max(8, (workArea.Width - widthDip) / 2.0);
+            Top = anchorAboveBar
+                ? Math.Max(workArea.Top + 8, workArea.Bottom - heightDip - gapPx)
+                : workArea.Top + Math.Max(8, (workArea.Height - heightDip) / 2.0);
             return;
         }
 
@@ -448,7 +619,8 @@ public partial class QuickAnswerWindow : Window
             snapshot.WorkArea,
             overlayWidthPx,
             overlayHeightPx,
-            gapPx);
+            gapPx,
+            anchorAboveBar);
 
         var (leftDip, topDip, _, _) = OverlayLayoutCalculator.PixelsToDips(targetPx, dpiScale);
         Left = leftDip;
@@ -459,7 +631,7 @@ public partial class QuickAnswerWindow : Window
     {
         if (Visibility == Visibility.Visible && Math.Abs(e.NewSize.Height - e.PreviousSize.Height) > 0.5)
         {
-            ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride);
+            ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride, _anchorAboveBar);
         }
     }
 
@@ -516,7 +688,7 @@ public partial class QuickAnswerWindow : Window
         double remaining = ResponseScrollViewer.ExtentHeight
             - ResponseScrollViewer.ViewportHeight
             - ResponseScrollViewer.VerticalOffset;
-        return remaining <= 40.0;
+        return remaining <= 48.0;
     }
 
     private void CancelActiveStream()
@@ -546,6 +718,94 @@ public partial class QuickAnswerWindow : Window
         CopyButton.Content = "Kopyala";
     }
 
+    private void UpdateProviderLogo()
+    {
+        try
+        {
+            string uri = AiProviderMetadata.LogoPackUri(_currentProvider, _theme.IsDark);
+            ProviderLogoImage.Source = LogoCache.GetOrAdd(uri, static key =>
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = new Uri(key);
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            });
+        }
+        catch
+        {
+            // Keep existing logo if pack URI fails.
+        }
+    }
+
+    private void UpdatePinVisual()
+    {
+        PinButton.Opacity = _isPinned ? 1.0 : 0.62;
+        PinButton.Background = _isPinned ? _theme.PopupButtonHoverBackground : Brushes.Transparent;
+        PinButton.ToolTip = _isPinned
+            ? "Sabitlendi (kaldırmak için tıkla)"
+            : "Pencereyi sabitle (dışarı tıklayınca kapanmasın)";
+    }
+
+    private void OnPinToggleClick(object sender, RoutedEventArgs e)
+    {
+        _isPinned = !_isPinned;
+        UpdatePinVisual();
+    }
+
+    private void OnOpenInTerminalClick(object sender, RoutedEventArgs e)
+    {
+        string? conversationId = _conversationId;
+        string prompt = _currentPrompt;
+        AiProvider provider = _currentProvider;
+        string exePath = _currentExePath;
+
+        // Release any active print stream lock before handing the session over to the interactive terminal.
+        CancelActiveStream();
+        StopLoadingIndicator();
+        StopButton.Visibility = Visibility.Collapsed;
+
+        TerminalLaunchResult result = _terminalLauncher.LaunchConversationInTerminal(
+            provider,
+            conversationId,
+            prompt,
+            exePath);
+
+        if (result.Success)
+        {
+            if (!_isPinned)
+            {
+                HideAndCancel();
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            ShowError(result.ErrorMessage);
+        }
+    }
+
+    private void OnRetryClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_currentPrompt))
+        {
+            return;
+        }
+
+        string retryPrompt = _currentPrompt;
+        RunPromptInternal(
+            _currentProvider,
+            retryPrompt,
+            _currentModel,
+            _currentExePath,
+            _lastSnapshot,
+            _lastGapPx,
+            _lastBarOverride,
+            _anchorAboveBar,
+            keepConversation: false);
+    }
+
     private void OnOpenInGeminiClick(object sender, RoutedEventArgs e)
     {
         OpenInGeminiAppRequested?.Invoke(_currentPrompt);
@@ -553,7 +813,24 @@ public partial class QuickAnswerWindow : Window
 
     private void OnNewChatClick(object sender, RoutedEventArgs e)
     {
-        HideAndCancel();
+        // Reset conversation cleanly in-place without abruptly closing the window.
+        CancelActiveStream();
+        StopLoadingIndicator();
+        _streamRenderTimer.Stop();
+        StopButton.Visibility = Visibility.Collapsed;
+        ErrorBanner.Visibility = Visibility.Collapsed;
+        ErrorText.Text = string.Empty;
+
+        _conversationId = null;
+        _currentPrompt = string.Empty;
+        _responseBuilder.Clear();
+        _completedTurns.Clear();
+        PromptChipText.Text = "Yeni sohbet hazır — görev çubuğundan yazın";
+        PromptChipBorder.Visibility = Visibility.Visible;
+        ResponseViewer.Document = null;
+        CopyButton.IsEnabled = false;
+        _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+
         NewChatRequested?.Invoke();
     }
 
@@ -566,15 +843,22 @@ public partial class QuickAnswerWindow : Window
     {
         CancelActiveStream();
         StopLoadingIndicator();
+        _streamRenderTimer.Stop();
         StopButton.Visibility = Visibility.Collapsed;
-        CopyButton.IsEnabled = _responseBuilder.Length > 0;
+        if (_renderDirty)
+        {
+            _renderDirty = false;
+            RenderConversationDocument(autoScrollIfNearBottom: false);
+        }
+
+        CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
     {
         string text = _responseBuilder.Length > 0
             ? _responseBuilder.ToString()
-            : ResponseTextBox.Text;
+            : (_completedTurns.Count > 0 ? _completedTurns[^1].AssistantMarkdown : string.Empty);
 
         if (string.IsNullOrEmpty(text))
         {
@@ -605,24 +889,52 @@ public partial class QuickAnswerWindow : Window
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            HideAndCancel();
+            return;
+        }
+
         CancelActiveStream();
         StopLoadingIndicator();
+        _streamRenderTimer.Stop();
         _copyResetTimer.Stop();
     }
 
-    private static string FormatShortModelName(string model)
+    internal static string FormatShortModelName(string model)
     {
         if (string.IsNullOrWhiteSpace(model))
         {
             return "Gemini";
         }
 
+        string trimmed = model.Trim();
+        string[] parts = trimmed.Split(['-', '_', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+        {
+            return trimmed;
+        }
+
+        // Handle GPT / OpenAI family cleanly: e.g. "gpt-5.1-codex-mini" -> "GPT-5.1 Mini"
+        if (string.Equals(parts[0], "gpt", StringComparison.OrdinalIgnoreCase) && parts.Length >= 2)
+        {
+            string version = parts[1];
+            string? suffix = parts.Skip(2).LastOrDefault(p =>
+                !string.Equals(p, "codex", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(p, "preview", StringComparison.OrdinalIgnoreCase));
+            return suffix is not null
+                ? $"GPT-{version} {Capitalize(suffix)}"
+                : $"GPT-{version}";
+        }
+
+        // Handle Gemini / Claude named tiers cleanly: e.g. "gemini-4-hydrogen-low" -> "Hydrogen Low"
         var skipTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "gemini", "low", "medium", "high", "xhigh", "preview", "latest", "exp"
+            "gemini", "claude", "preview", "latest", "exp"
         };
 
-        string[] parts = model.Trim().Split(['-', '_', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>();
         foreach (string part in parts)
         {
             if (skipTokens.Contains(part))
@@ -630,14 +942,24 @@ public partial class QuickAnswerWindow : Window
                 continue;
             }
 
-            if (double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            if (double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out _) && kept.Count == 0)
             {
                 continue;
             }
 
-            return char.ToUpper(part[0], CultureInfo.InvariantCulture) + part[1..];
+            kept.Add(Capitalize(part));
+            if (kept.Count == 2)
+            {
+                break;
+            }
         }
 
-        return model.Trim();
+        return kept.Count > 0 ? string.Join(' ', kept) : trimmed;
+    }
+
+    private static string Capitalize(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return value;
+        return char.ToUpper(value[0], CultureInfo.InvariantCulture) + value[1..];
     }
 }

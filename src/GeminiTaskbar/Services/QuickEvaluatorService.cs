@@ -32,7 +32,7 @@ public static class QuickEvaluatorService
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex UnitConversionRegex = new(
-        @"^\s*(?<value>-?\d+(?:[.,]\d+)?)\s*(?<from>°?[a-zA-ZğüşıöçĞÜŞİÖÇ]+)\s+(?:(?:to|in|->|=>|=)\s+)?(?<to>°?[a-zA-ZğüşıöçĞÜŞİÖÇ]+)\s*$",
+        @"^\s*(?<value>-?\d+(?:[.,]\d+)?)\s*(?<from>°?[a-zA-ZğüşıöçĞÜŞİÖÇ]+)(?:\s*(?:->|=>|=)\s*|\s+(?:to|in|olarak|kaç)\s+|\s+(?!(?:to|in|olarak|kaç)\s*$))(?<to>°?[a-zA-ZğüşıöçĞÜŞİÖÇ]+)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex PercentOfEnglishRegex = new(
@@ -161,7 +161,7 @@ public static class QuickEvaluatorService
         if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrWhiteSpace(uri.Host) ||
-            !uri.Host.Contains('.'))
+            (!uri.Host.Contains('.') && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
         {
             return null;
         }
@@ -564,6 +564,22 @@ public static class QuickEvaluatorService
             }
 
             char next = _input[idx];
+            if (next is '-' or '+')
+            {
+                idx++;
+                while (idx < _input.Length && char.IsWhiteSpace(_input[idx]))
+                {
+                    idx++;
+                }
+
+                if (idx >= _input.Length)
+                {
+                    return false;
+                }
+
+                next = _input[idx];
+            }
+
             return char.IsDigit(next) || next is '.' or ',' or '(' or 'π' || char.IsLetter(next);
         }
 

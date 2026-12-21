@@ -73,9 +73,6 @@
             <Border.RenderTransform>
                 <TranslateTransform x:Name="CardTranslate" Y="6" />
             </Border.RenderTransform>
-            <Border.CacheMode>
-                <BitmapCache EnableClearType="False" SnapsToDevicePixels="False" />
-            </Border.CacheMode>
             <Border.Effect>
                 <DropShadowEffect BlurRadius="10"
                                   ShadowDepth="2"
@@ -144,7 +141,8 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Path Grid.Column="0"
+                        <Path x:Name="UrlIconPath"
+                              Grid.Column="0"
                               Width="13"
                               Height="13"
                               Stretch="Uniform"

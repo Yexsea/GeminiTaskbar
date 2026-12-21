@@ -20,7 +20,19 @@ public sealed record BarThemePalette(
     System.Windows.Media.Brush SparkBrush,
     System.Windows.Media.Brush TopHighlightBrush,
     System.Windows.Media.Color PopupSurfaceColor,
-    System.Windows.Media.Color PopupBorderColor);
+    System.Windows.Media.Color PopupBorderColor,
+    System.Windows.Media.Brush PopupSurface,
+    System.Windows.Media.Brush PopupBorder,
+    System.Windows.Media.Brush PopupDivider,
+    System.Windows.Media.Brush PopupChipBackground,
+    System.Windows.Media.Brush PopupChipBorder,
+    System.Windows.Media.Brush PopupSecondaryText,
+    System.Windows.Media.Brush PopupMutedText,
+    System.Windows.Media.Brush PopupCodeBackground,
+    System.Windows.Media.Brush PopupCodeBorder,
+    System.Windows.Media.Brush PopupButtonBackground,
+    System.Windows.Media.Brush PopupButtonHoverBackground,
+    System.Windows.Media.Brush PopupAccentBrush);
 
 public static class ThemeService
 {
@@ -119,7 +131,19 @@ public static class ThemeService
             FromHex(0xFF, 0xC5, 0x8A, 0xF9)),
         TopHighlightBrush: CreateTopHighlight(0x2E),
         PopupSurfaceColor: FromHex(0xF0, 0x1E, 0x20, 0x28),
-        PopupBorderColor: FromHex(0x50, 0xFF, 0xFF, 0xFF));
+        PopupBorderColor: FromHex(0x50, 0xFF, 0xFF, 0xFF),
+        PopupSurface: Solid(0xF0, 0x1E, 0x20, 0x28),
+        PopupBorder: Solid(0x50, 0xFF, 0xFF, 0xFF),
+        PopupDivider: Solid(0x28, 0xFF, 0xFF, 0xFF),
+        PopupChipBackground: Solid(0x24, 0xFF, 0xFF, 0xFF),
+        PopupChipBorder: Solid(0x36, 0xFF, 0xFF, 0xFF),
+        PopupSecondaryText: Solid(0xFF, 0xC6, 0xD0, 0xE2),
+        PopupMutedText: Solid(0xFF, 0x94, 0xA0, 0xB8),
+        PopupCodeBackground: Solid(0xFF, 0x13, 0x15, 0x1C),
+        PopupCodeBorder: Solid(0x30, 0xFF, 0xFF, 0xFF),
+        PopupButtonBackground: Solid(0x1E, 0xFF, 0xFF, 0xFF),
+        PopupButtonHoverBackground: Solid(0x34, 0xFF, 0xFF, 0xFF),
+        PopupAccentBrush: Solid(0xFF, 0x8A, 0xB4, 0xF8));
 
     private static BarThemePalette CreateWindowsDark() => new(
         Name: "Auto",
@@ -139,7 +163,19 @@ public static class ThemeService
             FromHex(0xFF, 0x8A, 0xB4, 0xF8)),
         TopHighlightBrush: CreateTopHighlight(0x1E),
         PopupSurfaceColor: FromHex(0xF5, 0x24, 0x24, 0x24),
-        PopupBorderColor: FromHex(0x40, 0xFF, 0xFF, 0xFF));
+        PopupBorderColor: FromHex(0x40, 0xFF, 0xFF, 0xFF),
+        PopupSurface: Solid(0xF5, 0x24, 0x24, 0x24),
+        PopupBorder: Solid(0x40, 0xFF, 0xFF, 0xFF),
+        PopupDivider: Solid(0x26, 0xFF, 0xFF, 0xFF),
+        PopupChipBackground: Solid(0x22, 0xFF, 0xFF, 0xFF),
+        PopupChipBorder: Solid(0x34, 0xFF, 0xFF, 0xFF),
+        PopupSecondaryText: Solid(0xFF, 0xD0, 0xD0, 0xD0),
+        PopupMutedText: Solid(0xFF, 0x9E, 0x9E, 0x9E),
+        PopupCodeBackground: Solid(0xFF, 0x18, 0x18, 0x18),
+        PopupCodeBorder: Solid(0x2E, 0xFF, 0xFF, 0xFF),
+        PopupButtonBackground: Solid(0x1C, 0xFF, 0xFF, 0xFF),
+        PopupButtonHoverBackground: Solid(0x30, 0xFF, 0xFF, 0xFF),
+        PopupAccentBrush: Solid(0xFF, 0x60, 0xCD, 0xFF));
 
     private static BarThemePalette CreateWindowsLight() => new(
         Name: "Auto",
@@ -159,7 +195,19 @@ public static class ThemeService
             FromHex(0xFF, 0x7B, 0x5E, 0xD6)),
         TopHighlightBrush: CreateTopHighlight(0x70),
         PopupSurfaceColor: FromHex(0xFA, 0xF9, 0xF9, 0xF9),
-        PopupBorderColor: FromHex(0x30, 0x00, 0x00, 0x00));
+        PopupBorderColor: FromHex(0x30, 0x00, 0x00, 0x00),
+        PopupSurface: Solid(0xFA, 0xF9, 0xF9, 0xF9),
+        PopupBorder: Solid(0x30, 0x00, 0x00, 0x00),
+        PopupDivider: Solid(0x1F, 0x00, 0x00, 0x00),
+        PopupChipBackground: Solid(0x10, 0x00, 0x00, 0x00),
+        PopupChipBorder: Solid(0x22, 0x00, 0x00, 0x00),
+        PopupSecondaryText: Solid(0xFF, 0x3D, 0x3D, 0x3D),
+        PopupMutedText: Solid(0xFF, 0x62, 0x62, 0x62),
+        PopupCodeBackground: Solid(0xFF, 0xED, 0xF0, 0xF4),
+        PopupCodeBorder: Solid(0x24, 0x00, 0x00, 0x00),
+        PopupButtonBackground: Solid(0x0E, 0x00, 0x00, 0x00),
+        PopupButtonHoverBackground: Solid(0x1B, 0x00, 0x00, 0x00),
+        PopupAccentBrush: Solid(0xFF, 0x00, 0x67, 0xC0));
 
     private static BarThemePalette CreateOledBlack() => new(
         Name: "OledBlack",
@@ -179,7 +227,19 @@ public static class ThemeService
             FromHex(0xFF, 0xBB, 0x9A, 0xF7)),
         TopHighlightBrush: CreateTopHighlight(0x18),
         PopupSurfaceColor: FromHex(0xFA, 0x09, 0x09, 0x0B),
-        PopupBorderColor: FromHex(0xFF, 0x24, 0x24, 0x2A));
+        PopupBorderColor: FromHex(0xFF, 0x24, 0x24, 0x2A),
+        PopupSurface: Solid(0xFA, 0x09, 0x09, 0x0B),
+        PopupBorder: Solid(0xFF, 0x24, 0x24, 0x2A),
+        PopupDivider: Solid(0xFF, 0x1F, 0x1F, 0x26),
+        PopupChipBackground: Solid(0xFF, 0x16, 0x16, 0x1B),
+        PopupChipBorder: Solid(0xFF, 0x2B, 0x2B, 0x34),
+        PopupSecondaryText: Solid(0xFF, 0xC5, 0xCA, 0xD8),
+        PopupMutedText: Solid(0xFF, 0x8D, 0x93, 0xA5),
+        PopupCodeBackground: Solid(0xFF, 0x02, 0x02, 0x03),
+        PopupCodeBorder: Solid(0xFF, 0x24, 0x24, 0x2A),
+        PopupButtonBackground: Solid(0xFF, 0x14, 0x14, 0x19),
+        PopupButtonHoverBackground: Solid(0xFF, 0x22, 0x22, 0x2B),
+        PopupAccentBrush: Solid(0xFF, 0x7A, 0xA2, 0xF7));
 
     private static BarThemePalette CreateNeonPurple() => new(
         Name: "NeonPurple",
@@ -203,7 +263,19 @@ public static class ThemeService
             FromHex(0xFF, 0xEC, 0x48, 0x99)),
         TopHighlightBrush: CreateTopHighlight(0x30),
         PopupSurfaceColor: FromHex(0xF2, 0x18, 0x11, 0x29),
-        PopupBorderColor: FromHex(0xCC, 0x7C, 0x3A, 0xED));
+        PopupBorderColor: FromHex(0xCC, 0x7C, 0x3A, 0xED),
+        PopupSurface: Solid(0xF2, 0x18, 0x11, 0x29),
+        PopupBorder: Solid(0xCC, 0x7C, 0x3A, 0xED),
+        PopupDivider: Solid(0x40, 0xA8, 0x55, 0xF7),
+        PopupChipBackground: Solid(0x2E, 0xA8, 0x55, 0xF7),
+        PopupChipBorder: Solid(0x66, 0xA8, 0x55, 0xF7),
+        PopupSecondaryText: Solid(0xFF, 0xDC, 0xD0, 0xFF),
+        PopupMutedText: Solid(0xFF, 0xAE, 0x9C, 0xD6),
+        PopupCodeBackground: Solid(0xFF, 0x10, 0x0B, 0x1C),
+        PopupCodeBorder: Solid(0x48, 0x8B, 0x5C, 0xF6),
+        PopupButtonBackground: Solid(0x26, 0xA8, 0x55, 0xF7),
+        PopupButtonHoverBackground: Solid(0x44, 0xA8, 0x55, 0xF7),
+        PopupAccentBrush: Solid(0xFF, 0xC0, 0x84, 0xFC));
 
     private static BarThemePalette CreateIceWhite() => new(
         Name: "IceWhite",
@@ -225,7 +297,19 @@ public static class ThemeService
             FromHex(0xFF, 0x06, 0xB6, 0xD4)),
         TopHighlightBrush: CreateTopHighlight(0x88),
         PopupSurfaceColor: FromHex(0xF2, 0xF8, 0xFA, 0xFC),
-        PopupBorderColor: FromHex(0xC0, 0xCB, 0xD5, 0xE1));
+        PopupBorderColor: FromHex(0xC0, 0xCB, 0xD5, 0xE1),
+        PopupSurface: Solid(0xF2, 0xF8, 0xFA, 0xFC),
+        PopupBorder: Solid(0xC0, 0xCB, 0xD5, 0xE1),
+        PopupDivider: Solid(0x88, 0xCB, 0xD5, 0xE1),
+        PopupChipBackground: Solid(0xFF, 0xEA, 0xEF, 0xF6),
+        PopupChipBorder: Solid(0xD0, 0xCB, 0xD5, 0xE1),
+        PopupSecondaryText: Solid(0xFF, 0x33, 0x41, 0x55),
+        PopupMutedText: Solid(0xFF, 0x5A, 0x65, 0x77),
+        PopupCodeBackground: Solid(0xFF, 0xE9, 0xEE, 0xF5),
+        PopupCodeBorder: Solid(0xC8, 0xCB, 0xD5, 0xE1),
+        PopupButtonBackground: Solid(0xE6, 0xE2, 0xE8, 0xF0),
+        PopupButtonHoverBackground: Solid(0xFF, 0xD5, 0xDF, 0xEC),
+        PopupAccentBrush: Solid(0xFF, 0x25, 0x63, 0xEB));
 
     private static BarThemePalette CreateSystemAccent()
     {
@@ -254,6 +338,13 @@ public static class ThemeService
             MixByte(accent.G, 0xFF, 0.35),
             MixByte(accent.B, 0xFF, 0.35));
 
+        var popupSurfaceColor = System.Windows.Media.Color.FromArgb(
+            0xF2,
+            MixByte(0x16, accent.R, 0.12),
+            MixByte(0x18, accent.G, 0.12),
+            MixByte(0x20, accent.B, 0.12));
+        var popupBorderColor = System.Windows.Media.Color.FromArgb(0x88, accent.R, accent.G, accent.B);
+
         return new BarThemePalette(
             Name: "SystemAccent",
             DisplayName: "Windows Vurgu Rengi",
@@ -269,12 +360,24 @@ public static class ThemeService
             CaretBrush: Solid(sparkEnd),
             SparkBrush: CreateSparkGradient(accent, sparkEnd),
             TopHighlightBrush: CreateTopHighlight(0x2C),
-            PopupSurfaceColor: System.Windows.Media.Color.FromArgb(
-                0xF2,
-                MixByte(0x16, accent.R, 0.12),
-                MixByte(0x18, accent.G, 0.12),
-                MixByte(0x20, accent.B, 0.12)),
-            PopupBorderColor: System.Windows.Media.Color.FromArgb(0x88, accent.R, accent.G, accent.B));
+            PopupSurfaceColor: popupSurfaceColor,
+            PopupBorderColor: popupBorderColor,
+            PopupSurface: Solid(popupSurfaceColor),
+            PopupBorder: Solid(popupBorderColor),
+            PopupDivider: Solid(0x36, accent.R, accent.G, accent.B),
+            PopupChipBackground: Solid(0x28, accent.R, accent.G, accent.B),
+            PopupChipBorder: Solid(0x5A, accent.R, accent.G, accent.B),
+            PopupSecondaryText: Solid(0xFF, 0xD2, 0xDC, 0xEC),
+            PopupMutedText: Solid(0xFF, 0x9E, 0xAC, 0xC2),
+            PopupCodeBackground: Solid(
+                0xFF,
+                MixByte(0x0E, accent.R, 0.08),
+                MixByte(0x10, accent.G, 0.08),
+                MixByte(0x16, accent.B, 0.08)),
+            PopupCodeBorder: Solid(0x40, accent.R, accent.G, accent.B),
+            PopupButtonBackground: Solid(0x22, accent.R, accent.G, accent.B),
+            PopupButtonHoverBackground: Solid(0x3E, accent.R, accent.G, accent.B),
+            PopupAccentBrush: Solid(sparkEnd));
     }
 
     private static byte MixByte(byte baseChannel, byte targetChannel, double ratio)

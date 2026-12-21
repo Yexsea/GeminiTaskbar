@@ -21,16 +21,53 @@ public static class OverlayLayoutCalculator
         PixelRect workArea,
         int overlayWidth,
         int overlayHeight,
-        int gapPx)
+        int gapPx,
+        bool anchorAboveBar = true)
     {
         int minX = workArea.Left + MarginPx;
         int maxX = Math.Max(minX, workArea.Right - overlayWidth - MarginPx);
-        int x = Math.Clamp(barRect.Left - MarginPx, minX, maxX);
+        int minY = workArea.Top + MarginPx;
+        int maxY = Math.Max(minY, workArea.Bottom - overlayHeight - MarginPx);
 
+        if (!anchorAboveBar)
+        {
+            int centeredX = workArea.Left + (workArea.Width - overlayWidth) / 2;
+            int centeredY = workArea.Top + (workArea.Height - overlayHeight) / 2;
+            int clampedX = Math.Clamp(centeredX, minX, maxX);
+            int clampedY = Math.Clamp(centeredY, minY, maxY);
+            return new PixelRect(clampedX, clampedY, clampedX + overlayWidth, clampedY + overlayHeight);
+        }
+
+        // Top taskbar: place below taskbar
+        if (taskbarRect.Bottom <= workArea.Top + 4)
+        {
+            int x = Math.Clamp(barRect.Left - MarginPx, minX, maxX);
+            int y = Math.Clamp(taskbarRect.Bottom + gapPx, minY, maxY);
+            return new PixelRect(x, y, x + overlayWidth, y + overlayHeight);
+        }
+
+        // Left taskbar: place to the right of taskbar
+        if (taskbarRect.Right <= workArea.Left + 4)
+        {
+            int x = Math.Clamp(taskbarRect.Right + gapPx, minX, maxX);
+            int y = Math.Clamp(barRect.Top - MarginPx, minY, maxY);
+            return new PixelRect(x, y, x + overlayWidth, y + overlayHeight);
+        }
+
+        // Right taskbar: place to the left of taskbar
+        if (taskbarRect.Left >= workArea.Right - 4)
+        {
+            int x = Math.Clamp(taskbarRect.Left - gapPx - overlayWidth, minX, maxX);
+            int y = Math.Clamp(barRect.Top - MarginPx, minY, maxY);
+            return new PixelRect(x, y, x + overlayWidth, y + overlayHeight);
+        }
+
+        // Bottom taskbar (default): place above taskbar
+        int defaultX = Math.Clamp(barRect.Left - MarginPx, minX, maxX);
         int desiredTop = taskbarRect.Top - gapPx - overlayHeight;
-        int y = Math.Max(workArea.Top + MarginPx, desiredTop);
+        int defaultY = Math.Max(minY, desiredTop);
 
-        return new PixelRect(x, y, x + overlayWidth, y + overlayHeight);
+        return new PixelRect(defaultX, defaultY, defaultX + overlayWidth, defaultY + overlayHeight);
     }
 
     public static PixelRect ComputeFallbackBarRect(

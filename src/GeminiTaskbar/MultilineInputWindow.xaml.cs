@@ -1,10 +1,14 @@
 using System;
+using System.ComponentModel;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using GeminiTaskbar.Interop;
+using GeminiTaskbar.Models;
 using GeminiTaskbar.Services;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 
@@ -16,14 +20,76 @@ public partial class MultilineInputWindow : Window
 
     private IntPtr _hwnd;
     private bool _isClosingAction;
+    private bool _allowClose;
+    private long _animGeneration;
 
     public event Action<string, bool, bool>? SubmitRequested;
-    public event Action<string>? CancelledWithDraft;
+    public event Action<string, bool>? CancelledWithDraft;
 
     public MultilineInputWindow()
     {
         InitializeComponent();
         Deactivated += OnWindowDeactivated;
+        Closing += OnWindowClosing;
+    }
+
+    public void ForceClose()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            CancelAndHide(restoreFocus: false);
+        }
+    }
+
+    public void ApplyTheme(BarThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+
+        CardBorder.Background = palette.PopupSurface;
+        CardBorder.BorderBrush = palette.PopupBorder;
+        HeaderTitleText.Foreground = palette.TextForeground;
+        HeaderHintText.Foreground = palette.PopupMutedText;
+        EditorBorder.Background = palette.PopupCodeBackground;
+        EditorBorder.BorderBrush = palette.PopupCodeBorder;
+        EditorTextBox.Foreground = palette.TextForeground;
+        EditorTextBox.CaretBrush = palette.CaretBrush;
+        FooterHintText.Foreground = palette.PopupMutedText;
+        SendButton.Background = palette.PopupAccentBrush;
+        SendButton.Foreground = palette.IsDark
+            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x14, 0x17, 0x20))
+            : System.Windows.Media.Brushes.White;
+    }
+
+    public void ApplyProvider(AiProvider provider, bool isDark)
+    {
+        string displayName = AiProviderMetadata.DisplayName(provider);
+        string logoUri = AiProviderMetadata.LogoPackUri(provider, isDark);
+
+        try
+        {
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.UriSource = new Uri(logoUri, UriKind.Absolute);
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            ProviderLogoImage.Source = bitmap;
+        }
+        catch
+        {
+            // Keep existing logo if resource fails to load.
+        }
+
+        HeaderTitleText.Text = $"{displayName} — Çok Satırlı Editör";
+        FooterHintText.Text = $"Enter: Gönder • Shift+Enter: Yeni satır • Alt+Enter: {displayName}";
+        FooterHintText.ToolTip = $"Enter: Gönder • Shift+Enter: Yeni satır • Alt+Enter: {displayName} • Ctrl+Enter: Mevcut sohbet";
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -37,12 +103,18 @@ public partial class MultilineInputWindow : Window
         NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
-    public void OpenWithDraft(string initialText, TaskbarSnapshot? snapshot, int gapPx)
+    public void OpenWithDraft(
+        string initialText,
+        TaskbarSnapshot? snapshot,
+        int gapPx,
+        bool anchorAboveBar = true,
+        PixelRect? liveBarRect = null)
     {
+        Interlocked.Increment(ref _animGeneration);
         _isClosingAction = false;
         EditorTextBox.Text = initialText ?? string.Empty;
 
-        PositionAboveTaskbar(snapshot, gapPx);
+        PositionAboveTaskbar(snapshot, gapPx, anchorAboveBar, liveBarRect);
 
         if (Visibility != Visibility.Visible)
         {
@@ -69,11 +141,16 @@ public partial class MultilineInputWindow : Window
         PlayOpenAnimation();
     }
 
-    private void PositionAboveTaskbar(TaskbarSnapshot? snapshot, int gapPx)
+    private void PositionAboveTaskbar(
+        TaskbarSnapshot? snapshot,
+        int gapPx,
+        bool anchorAboveBar,
+        PixelRect? liveBarRect)
     {
         int safeGap = Math.Max(0, gapPx);
+        PixelRect anchorRect = liveBarRect ?? snapshot?.BarRect ?? default;
 
-        if (snapshot is not null && !snapshot.BarRect.IsEmpty)
+        if (snapshot is not null && !anchorRect.IsEmpty)
         {
             double dpiScale = snapshot.DpiScale > 0.1 ? snapshot.DpiScale : 1.0;
             int shadowMarginPx = (int)Math.Round(ShadowMarginDip * dpiScale);
@@ -83,12 +160,13 @@ public partial class MultilineInputWindow : Window
             // Offset vertically so the visible card edge sits gapPx above the taskbar pill
             int adjustedGapPx = safeGap - shadowMarginPx;
             PixelRect targetRect = OverlayLayoutCalculator.ComputeOverlayPosition(
-                snapshot.BarRect,
+                anchorRect,
                 snapshot.TaskbarRect,
                 snapshot.WorkArea,
                 widthPx,
                 heightPx,
-                adjustedGapPx);
+                adjustedGapPx,
+                anchorAboveBar);
 
             var (leftDip, topDip, _, _) = OverlayLayoutCalculator.PixelsToDips(targetRect, dpiScale);
             Left = leftDip;
@@ -120,6 +198,8 @@ public partial class MultilineInputWindow : Window
 
     private void AnimateCloseThen(Action afterClose)
     {
+        long closeGen = Interlocked.Increment(ref _animGeneration);
+
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
         var duration = TimeSpan.FromMilliseconds(170);
 
@@ -128,6 +208,13 @@ public partial class MultilineInputWindow : Window
 
         fadeOut.Completed += (_, _) =>
         {
+            if (closeGen != _animGeneration)
+            {
+                return;
+            }
+
+            CardBorder.BeginAnimation(OpacityProperty, null);
+            CardTranslate.BeginAnimation(TranslateTransform.YProperty, null);
             Hide();
             afterClose();
         };
@@ -145,13 +232,13 @@ public partial class MultilineInputWindow : Window
         AnimateCloseThen(() => SubmitRequested?.Invoke(text, useGeminiApp, startNewChat));
     }
 
-    private void CancelAndHide()
+    private void CancelAndHide(bool restoreFocus)
     {
         if (_isClosingAction) return;
         _isClosingAction = true;
 
         string draft = EditorTextBox.Text;
-        AnimateCloseThen(() => CancelledWithDraft?.Invoke(draft));
+        AnimateCloseThen(() => CancelledWithDraft?.Invoke(draft, restoreFocus));
     }
 
     private void EditorTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -161,7 +248,7 @@ public partial class MultilineInputWindow : Window
         if (key == Key.Escape)
         {
             e.Handled = true;
-            CancelAndHide();
+            CancelAndHide(restoreFocus: true);
             return;
         }
 
@@ -207,7 +294,7 @@ public partial class MultilineInputWindow : Window
     {
         if (!_isClosingAction && Visibility == Visibility.Visible)
         {
-            CancelAndHide();
+            CancelAndHide(restoreFocus: false);
         }
     }
 }

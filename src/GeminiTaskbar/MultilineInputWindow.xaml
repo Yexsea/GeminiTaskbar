@@ -106,9 +106,6 @@
             <Border.RenderTransform>
                 <TranslateTransform x:Name="CardTranslate" Y="18" />
             </Border.RenderTransform>
-            <Border.CacheMode>
-                <BitmapCache EnableClearType="False" SnapsToDevicePixels="False" />
-            </Border.CacheMode>
             <Border.Effect>
                 <DropShadowEffect BlurRadius="10"
                                   ShadowDepth="2"
@@ -131,7 +128,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <Image Grid.Column="0"
+                    <Image x:Name="ProviderLogoImage"
+                           Grid.Column="0"
                            Source="pack://application:,,,/Assets/gemini_logo.png"
                            Width="14"
                            Height="14"
@@ -141,15 +139,17 @@
                            RenderOptions.BitmapScalingMode="HighQuality"
                            SnapsToDevicePixels="True" />
 
-                    <TextBlock Grid.Column="1"
-                               Text="Çok Satırlı Editör (Deneysel)"
+                    <TextBlock x:Name="HeaderTitleText"
+                               Grid.Column="1"
+                               Text="Gemini — Çok Satırlı Editör"
                                FontFamily="Segoe UI Variable Text, Segoe UI"
                                FontSize="11.5"
                                FontWeight="SemiBold"
                                Foreground="#FFDCE3F5"
                                VerticalAlignment="Center" />
 
-                    <TextBlock Grid.Column="2"
+                    <TextBlock x:Name="HeaderHintText"
+                               Grid.Column="2"
                                Text="Esc: Geri dön"
                                FontFamily="Segoe UI Variable Text, Segoe UI"
                                FontSize="10.5"
@@ -158,7 +158,8 @@
                 </Grid>
 
                 <!-- Multi-line Editor -->
-                <Border Grid.Row="1"
+                <Border x:Name="EditorBorder"
+                        Grid.Row="1"
                         Background="#12FFFFFF"
                         BorderBrush="#22FFFFFF"
                         BorderThickness="1"
@@ -193,7 +194,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Column="0"
+                    <TextBlock x:Name="FooterHintText"
+                               Grid.Column="0"
                                Text="Enter: Gönder • Shift+Enter: Yeni satır • Alt+Enter: Gemini Uygulaması"
                                FontFamily="Segoe UI Variable Text, Segoe UI"
                                FontSize="9.8"

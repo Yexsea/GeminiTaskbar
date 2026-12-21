@@ -743,7 +743,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="195" />
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
@@ -753,9 +753,31 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="agy Yolu" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4" />
-                                <TextBox x:Name="AgyExePathTextBox"
-                                         Style="{StaticResource DarkTextBoxStyle}" />
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="agy Yolu" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock x:Name="AgyStatusText" Grid.Column="1" FontSize="11" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="AgyExePathTextBox"
+                                             Grid.Column="0"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             LostFocus="CliExePathTextBox_LostFocus" />
+                                    <Button x:Name="BrowseAgyExeButton"
+                                            Grid.Column="2"
+                                            Content="Gözat..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="9,6"
+                                            Click="BrowseAgyExeButton_Click" />
+                                </Grid>
                             </StackPanel>
                         </Grid>
 
@@ -763,7 +785,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="195" />
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
@@ -773,9 +795,31 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="Claude Yolu" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4" />
-                                <TextBox x:Name="ClaudeExePathTextBox"
-                                         Style="{StaticResource DarkTextBoxStyle}" />
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Claude Yolu" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock x:Name="ClaudeStatusText" Grid.Column="1" FontSize="11" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ClaudeExePathTextBox"
+                                             Grid.Column="0"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             LostFocus="CliExePathTextBox_LostFocus" />
+                                    <Button x:Name="BrowseClaudeExeButton"
+                                            Grid.Column="2"
+                                            Content="Gözat..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="9,6"
+                                            Click="BrowseClaudeExeButton_Click" />
+                                </Grid>
                             </StackPanel>
                         </Grid>
 
@@ -783,7 +827,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="195" />
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
@@ -793,9 +837,31 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="ChatGPT Yolu" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4" />
-                                <TextBox x:Name="ChatGptExePathTextBox"
-                                         Style="{StaticResource DarkTextBoxStyle}" />
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="ChatGPT Yolu" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBlock x:Name="ChatGptStatusText" Grid.Column="1" FontSize="11" VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ChatGptExePathTextBox"
+                                             Grid.Column="0"
+                                             Style="{StaticResource DarkTextBoxStyle}"
+                                             LostFocus="CliExePathTextBox_LostFocus" />
+                                    <Button x:Name="BrowseChatGptExeButton"
+                                            Grid.Column="2"
+                                            Content="Gözat..."
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="9,6"
+                                            Click="BrowseChatGptExeButton_Click" />
+                                </Grid>
                             </StackPanel>
                         </Grid>
 
@@ -866,6 +932,12 @@
                                   Style="{StaticResource DarkCheckBoxStyle}"
                                   Margin="0,0,0,9">
                             <TextBlock Text="Pilde çalışırken pil tasarrufu modunu etkinleştir" TextWrapping="Wrap" />
+                        </CheckBox>
+
+                        <CheckBox x:Name="EnableGlobalHotkeyCheckBox"
+                                  Style="{StaticResource DarkCheckBoxStyle}"
+                                  Margin="0,0,0,9">
+                            <TextBlock Text="Genel kısayol tuşunu etkinleştir (Ctrl + Shift + Space)" TextWrapping="Wrap" />
                         </CheckBox>
 
                         <CheckBox x:Name="StartWithWindowsCheckBox"

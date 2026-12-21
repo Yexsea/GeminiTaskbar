@@ -3,8 +3,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using GeminiTaskbar.Models;
 using GeminiTaskbar.Services;
 
@@ -44,6 +46,12 @@ public partial class SettingsWindow : System.Windows.Window
         "gpt-5.3-codex",
         "o4-mini"
     ];
+
+    private static readonly SolidColorBrush StatusReadyBrush = CreateFrozenBrush(0x7E, 0xE7, 0x87);
+    private static readonly SolidColorBrush StatusMissingBrush = CreateFrozenBrush(0xF0, 0xB8, 0x62);
+    private static readonly SolidColorBrush StatusCheckingBrush = CreateFrozenBrush(0xA6, 0xAB, 0xB8);
+
+    private int _statusRefreshVersion;
 
     public sealed record ThemeOption(string Key, string Label);
 
@@ -146,22 +154,117 @@ public partial class SettingsWindow : System.Windows.Window
 
         EnableGamePauseModeCheckBox.IsChecked = settings.EnableGamePauseMode;
         EnablePowerSaverOnBatteryCheckBox.IsChecked = settings.EnablePowerSaverOnBattery;
+        EnableGlobalHotkeyCheckBox.IsChecked = settings.EnableGlobalHotkey;
         StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
 
         ClearValidationError();
+        _ = RefreshProviderCliStatusesAsync();
+    }
+
+    private async Task RefreshProviderCliStatusesAsync()
+    {
+        int version = ++_statusRefreshVersion;
+        string agyPath = AgyExePathTextBox.Text.Trim();
+        string claudePath = ClaudeExePathTextBox.Text.Trim();
+        string chatGptPath = ChatGptExePathTextBox.Text.Trim();
+
+        SetStatusBadge(AgyStatusText, null);
+        SetStatusBadge(ClaudeStatusText, null);
+        SetStatusBadge(ChatGptStatusText, null);
+
+        var agyTask = Task.Run(() => AgyClientService.IsProviderCliAvailable(AiProvider.Gemini, agyPath));
+        var claudeTask = Task.Run(() => AgyClientService.IsProviderCliAvailable(AiProvider.Claude, claudePath));
+        var chatGptTask = Task.Run(() => AgyClientService.IsProviderCliAvailable(AiProvider.ChatGpt, chatGptPath));
+
+        bool[] results = await Task.WhenAll(agyTask, claudeTask, chatGptTask);
+        if (version != _statusRefreshVersion || !IsLoaded)
+        {
+            return;
+        }
+
+        SetStatusBadge(AgyStatusText, results[0]);
+        SetStatusBadge(ClaudeStatusText, results[1]);
+        SetStatusBadge(ChatGptStatusText, results[2]);
+    }
+
+    private static void SetStatusBadge(System.Windows.Controls.TextBlock target, bool? available)
+    {
+        if (available is null)
+        {
+            target.Text = "...";
+            target.Foreground = StatusCheckingBrush;
+        }
+        else if (available.Value)
+        {
+            target.Text = "✓ Hazır";
+            target.Foreground = StatusReadyBrush;
+        }
+        else
+        {
+            target.Text = "Bulunamadı";
+            target.Foreground = StatusMissingBrush;
+        }
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private void BrowseAgyExeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryBrowseExecutable("agy CLI Uygulamasını Seç", AgyExePathTextBox.Text, out string selectedPath))
+        {
+            AgyExePathTextBox.Text = selectedPath;
+            _ = RefreshProviderCliStatusesAsync();
+        }
+    }
+
+    private void BrowseClaudeExeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryBrowseExecutable("Claude CLI Uygulamasını Seç", ClaudeExePathTextBox.Text, out string selectedPath))
+        {
+            ClaudeExePathTextBox.Text = selectedPath;
+            _ = RefreshProviderCliStatusesAsync();
+        }
+    }
+
+    private void BrowseChatGptExeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (TryBrowseExecutable("ChatGPT / Codex CLI Uygulamasını Seç", ChatGptExePathTextBox.Text, out string selectedPath))
+        {
+            ChatGptExePathTextBox.Text = selectedPath;
+            _ = RefreshProviderCliStatusesAsync();
+        }
+    }
+
+    private void CliExePathTextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        _ = RefreshProviderCliStatusesAsync();
     }
 
     private void BrowseExeButton_Click(object sender, RoutedEventArgs e)
     {
+        if (TryBrowseExecutable("Gemini Uygulamasını Seç", GeminiExePathTextBox.Text, out string selectedPath))
+        {
+            GeminiExePathTextBox.Text = selectedPath;
+        }
+    }
+
+    private bool TryBrowseExecutable(string title, string currentPathRaw, out string selectedPath)
+    {
+        selectedPath = string.Empty;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Gemini Uygulamasını Seç",
-            Filter = "Uygulamalar (*.exe)|*.exe|Tüm Dosyalar (*.*)|*.*",
+            Title = title,
+            Filter = "Uygulamalar (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|Tüm Dosyalar (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = false
         };
 
-        var currentPath = GeminiExePathTextBox.Text.Trim();
+        var currentPath = currentPathRaw.Trim();
         if (!string.IsNullOrEmpty(currentPath))
         {
             try
@@ -183,8 +286,11 @@ public partial class SettingsWindow : System.Windows.Window
 
         if (dialog.ShowDialog(this) == true)
         {
-            GeminiExePathTextBox.Text = dialog.FileName;
+            selectedPath = dialog.FileName;
+            return true;
         }
+
+        return false;
     }
 
     private void ResetButton_Click(object sender, RoutedEventArgs e)
@@ -198,7 +304,9 @@ public partial class SettingsWindow : System.Windows.Window
     {
         ClearValidationError();
 
-        if (!TryParseIntInRange(MaxExpandedWidthTextBox.Text, 240, 680, out int maxExpandedWidthPx))
+        int maxExpandedWidthPx = ResultSettings.MaxExpandedWidthPx;
+        if (EnableAutoExpandCheckBox.IsChecked == true
+            && !TryParseIntInRange(MaxExpandedWidthTextBox.Text, 240, 680, out maxExpandedWidthPx))
         {
             ShowValidationError("Maks. genişlik 240 ile 680 px arasında geçerli bir tam sayı olmalıdır.", MaxExpandedWidthTextBox);
             return;
@@ -222,7 +330,9 @@ public partial class SettingsWindow : System.Windows.Window
             return;
         }
 
-        if (!TryParseIntInRange(OverlayGapTextBox.Text, 0, 64, out int overlayGapPx))
+        int overlayGapPx = ResultSettings.OverlayGapPx;
+        if (AnchorOverlayAboveBarCheckBox.IsChecked == true
+            && !TryParseIntInRange(OverlayGapTextBox.Text, 0, 64, out overlayGapPx))
         {
             ShowValidationError("Dikey boşluk 0 ile 64 px arasında geçerli bir tam sayı olmalıdır.", OverlayGapTextBox);
             return;
@@ -277,6 +387,7 @@ public partial class SettingsWindow : System.Windows.Window
 
         updated.EnableGamePauseMode = EnableGamePauseModeCheckBox.IsChecked == true;
         updated.EnablePowerSaverOnBattery = EnablePowerSaverOnBatteryCheckBox.IsChecked == true;
+        updated.EnableGlobalHotkey = EnableGlobalHotkeyCheckBox.IsChecked == true;
         updated.StartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
         updated.Normalize();
 
