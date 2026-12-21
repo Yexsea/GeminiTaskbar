@@ -13,6 +13,7 @@ internal static class NativeMethods
     public const int WS_EX_NOACTIVATE = 0x08000000;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
     public const uint SWP_NOSIZE = 0x0001;
@@ -59,6 +60,7 @@ internal static class NativeMethods
     public const ushort VK_LSHIFT = 0xA0;
     public const ushort VK_RSHIFT = 0xA1;
     public const ushort VK_G = 0x47;
+    public const ushort VK_D = 0x44;
     public const ushort VK_V = 0x56;
     public const ushort VK_A = 0x41;
 
