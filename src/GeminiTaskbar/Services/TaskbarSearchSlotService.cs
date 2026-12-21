@@ -19,6 +19,7 @@ public sealed class TaskbarSearchSlotService : IDisposable
 
     private static readonly UTF8Encoding Utf8NoBom = new(false);
 
+    private readonly object _sync = new();
     private readonly string _backupFilePath;
     private int? _previousMode;
     private bool _modified;
@@ -33,56 +34,64 @@ public sealed class TaskbarSearchSlotService : IDisposable
 
     public void EnsureSlotReserved()
     {
-        if (_disposed || _modified) return;
-
-        try
+        lock (_sync)
         {
-            using var key = Registry.CurrentUser.CreateSubKey(SearchRegistryPath);
-            if (key is null) return;
+            if (_disposed || _modified) return;
 
-            var currentObj = key.GetValue(SearchModeValueName);
-            int current = currentObj is int v ? v : 0;
-
-            int? backupMode = TryReadBackupMode(_backupFilePath);
-            if (backupMode.HasValue)
+            try
             {
-                // A previous run exited uncleanly before restoring the slot.
-                _previousMode = backupMode.Value;
-                _modified = true;
+                using var key = Registry.CurrentUser.CreateSubKey(SearchRegistryPath);
+                if (key is null) return;
+
+                var currentObj = key.GetValue(SearchModeValueName);
+                int current = currentObj is int v ? v : 0;
+
+                int? backupMode = TryReadBackupMode(_backupFilePath);
+                if (backupMode.HasValue)
+                {
+                    // A previous run exited uncleanly before restoring the slot.
+                    _previousMode = backupMode.Value;
+                    _modified = true;
+
+                    if (current != SearchBoxMode)
+                    {
+                        key.SetValue(SearchModeValueName, SearchBoxMode, RegistryValueKind.DWord);
+                    }
+
+                    return;
+                }
 
                 if (current != SearchBoxMode)
                 {
+                    WriteBackupMode(_backupFilePath, current);
+                    _previousMode = current;
                     key.SetValue(SearchModeValueName, SearchBoxMode, RegistryValueKind.DWord);
+                    _modified = true;
                 }
-
-                return;
             }
-
-            if (current != SearchBoxMode)
+            catch
             {
-                WriteBackupMode(_backupFilePath, current);
-                _previousMode = current;
-                key.SetValue(SearchModeValueName, SearchBoxMode, RegistryValueKind.DWord);
-                _modified = true;
+                // Non-fatal: fallback positioning next to Start button still works
             }
-        }
-        catch
-        {
-            // Non-fatal: fallback positioning next to Start button still works
         }
     }
 
     public void RestoreIfModified()
     {
-        if (!_modified) return;
-        _modified = false;
+        int? previousMode;
+        lock (_sync)
+        {
+            if (!_modified) return;
+            _modified = false;
+            previousMode = _previousMode;
+        }
 
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(SearchRegistryPath, writable: true);
-            if (key is not null && _previousMode.HasValue)
+            if (key is not null && previousMode.HasValue)
             {
-                key.SetValue(SearchModeValueName, _previousMode.Value, RegistryValueKind.DWord);
+                key.SetValue(SearchModeValueName, previousMode.Value, RegistryValueKind.DWord);
             }
 
             TryDeleteBackupFile(_backupFilePath);
@@ -95,8 +104,12 @@ public sealed class TaskbarSearchSlotService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_sync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+
         RestoreIfModified();
     }
 

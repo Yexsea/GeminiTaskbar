@@ -227,13 +227,13 @@ public sealed partial class AgyClientService : IDisposable
                         break;
                     }
 
-                    // Reset inactivity deadline whenever the CLI emits activity.
-                    timeoutCts.CancelAfter(StreamInactivityTimeout);
-
                     if (string.IsNullOrWhiteSpace(line))
                     {
                         continue;
                     }
+
+                    // Reset inactivity deadline only when the CLI emits non-empty output.
+                    timeoutCts.CancelAfter(StreamInactivityTimeout);
 
                     bool parsedJson = ProcessNdjsonLine(
                         provider,
@@ -1177,7 +1177,7 @@ public sealed partial class AgyClientService : IDisposable
         }
     }
 
-    private static string EnsureIsolatedWorkspaceDirectory()
+    internal static string EnsureIsolatedWorkspaceDirectory()
     {
         try
         {
@@ -1284,7 +1284,10 @@ public sealed partial class AgyClientService : IDisposable
             .Replace("%", "%%")
             .Replace("&", " ")
             .Replace("|", " ")
-            .Replace("^", " ");
+            .Replace("^", " ")
+            .Replace("<", " ")
+            .Replace(">", " ")
+            .Replace("!", " ");
     }
 
     private static string BuildFallbackErrorMessage(
@@ -1352,49 +1355,6 @@ public sealed partial class AgyClientService : IDisposable
         catch
         {
             return string.Empty;
-        }
-    }
-
-    private static int SafeGetPid(Process process)
-    {
-        try
-        {
-            return process.Id;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    private static void TryKillProcessTree(Process process, int processId)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch
-        {
-            // Fallback to killing by PID in case Process wrapper was already disposed.
-        }
-
-        if (processId > 0)
-        {
-            try
-            {
-                using var liveProc = Process.GetProcessById(processId);
-                if (!liveProc.HasExited)
-                {
-                    liveProc.Kill(entireProcessTree: true);
-                }
-            }
-            catch
-            {
-                // Process already exited.
-            }
         }
     }
 

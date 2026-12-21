@@ -28,7 +28,7 @@ public sealed class TerminalSessionLauncher
         try
         {
             string cliExecutable = AgyClientService.ResolvePrimaryExecutable(provider, configuredExePath);
-            string workDir = ResolveInteractiveWorkingDirectory();
+            string workDir = ResolveInteractiveWorkingDirectory(provider, conversationId);
             string? wtExe = FindWindowsTerminalPath();
 
             TerminalLaunchCommand command = BuildLaunchCommand(
@@ -90,6 +90,10 @@ public sealed class TerminalSessionLauncher
         bool isBatch = trimmedExe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
             || trimmedExe.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
 
+        // Windows Terminal treats ';' as a subcommand separator; route via Base64 -EncodedCommand when ';' or newlines appear.
+        bool hasWtUnsafeChars = trimmedExe.Contains(';')
+            || cliArgs.Any(a => a.Contains(';') || a.Contains('\n') || a.Contains('\r'));
+
         if (!string.IsNullOrWhiteSpace(windowsTerminalPath))
         {
             var wtArgs = new List<string>
@@ -98,13 +102,14 @@ public sealed class TerminalSessionLauncher
                 safeWorkDir
             };
 
-            if (isBatch)
+            if (isBatch || hasWtUnsafeChars)
             {
                 string psCommand = BuildPowerShellInvocationCommand(trimmedExe, cliArgs);
+                string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(psCommand));
                 wtArgs.Add("powershell.exe");
                 wtArgs.Add("-NoExit");
-                wtArgs.Add("-Command");
-                wtArgs.Add(psCommand);
+                wtArgs.Add("-EncodedCommand");
+                wtArgs.Add(encoded);
             }
             else
             {
@@ -138,7 +143,8 @@ public sealed class TerminalSessionLauncher
                     return ["--resume", cleanId];
                 }
 
-                return cleanPrompt is not null ? [cleanPrompt] : [];
+                if (cleanPrompt is null) return [];
+                return cleanPrompt.StartsWith('-') ? ["--", cleanPrompt] : [cleanPrompt];
 
             case AiProvider.ChatGpt:
                 if (cleanId is not null)
@@ -146,7 +152,8 @@ public sealed class TerminalSessionLauncher
                     return ["resume", "--include-non-interactive", cleanId];
                 }
 
-                return cleanPrompt is not null ? [cleanPrompt] : [];
+                if (cleanPrompt is null) return [];
+                return cleanPrompt.StartsWith('-') ? ["--", cleanPrompt] : [cleanPrompt];
 
             default:
                 if (cleanId is not null)
@@ -173,11 +180,28 @@ public sealed class TerminalSessionLauncher
 
     internal static string QuotePowerShellLiteral(string value)
     {
-        return "'" + value.Replace("'", "''") + "'";
+        // Escape ASCII single quote and Unicode smart single quotes recognized as delimiters by PowerShell.
+        string escaped = value
+            .Replace("'", "''")
+            .Replace("\u2018", "\u2018\u2018")
+            .Replace("\u2019", "\u2019\u2019")
+            .Replace("\u201A", "\u201A\u201A")
+            .Replace("\u201B", "\u201B\u201B");
+        return "'" + escaped + "'";
     }
 
-    private static string ResolveInteractiveWorkingDirectory()
+    private static string ResolveInteractiveWorkingDirectory(AiProvider provider, string? conversationId)
     {
+        // Claude and Codex scope saved sessions by workspace CWD; use the same CliWorkspace when resuming an existing session.
+        if (!string.IsNullOrWhiteSpace(conversationId) && provider is AiProvider.Claude or AiProvider.ChatGpt)
+        {
+            string cliWorkspace = AgyClientService.EnsureIsolatedWorkspaceDirectory();
+            if (Directory.Exists(cliWorkspace))
+            {
+                return cliWorkspace;
+            }
+        }
+
         string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(userProfile) && Directory.Exists(userProfile))
         {

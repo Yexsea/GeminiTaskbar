@@ -24,6 +24,10 @@ public sealed class WebPageContentFetcher
         @"<title\b[^>]*>(.*?)</title>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
 
+    private static readonly Regex HtmlCommentRegex = new(
+        @"<!--[\s\S]*?-->",
+        RegexOptions.Compiled);
+
     private static readonly Regex IgnoredBlocksRegex = new(
         @"<(script|style|noscript|svg)\b[^>]*>.*?</\1>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
@@ -168,7 +172,8 @@ public sealed class WebPageContentFetcher
 
     private static string ExtractPlainText(string html)
     {
-        string stripped = IgnoredBlocksRegex.Replace(html, " ");
+        string withoutComments = HtmlCommentRegex.Replace(html, " ");
+        string stripped = IgnoredBlocksRegex.Replace(withoutComments, " ");
         stripped = HtmlTagRegex.Replace(stripped, " ");
         string decoded = WebUtility.HtmlDecode(stripped);
         string collapsed = WhitespaceRegex.Replace(decoded, " ").Trim();

@@ -25,6 +25,13 @@ public sealed class GlobalHotkeyService : IDisposable
             return false;
         }
 
+        if (_hwnd != IntPtr.Zero || _hwndSource is not null)
+        {
+            Unregister();
+            _hwndSource?.RemoveHook(WndProc);
+            _hwndSource = null;
+        }
+
         _hwnd = hwnd;
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);

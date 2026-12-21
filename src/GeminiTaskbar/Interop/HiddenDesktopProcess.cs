@@ -126,12 +126,30 @@ internal sealed class HiddenDesktopLauncher : IDisposable
             CloseIfValid(pi.hThread);
             jobTracker?.TryAssignProcessHandle(pi.hProcess);
 
-            var stdoutReader = new StreamReader(
-                new FileStream(new SafeFileHandle(outRead, ownsHandle: true), FileAccess.Read, bufferSize: 4096, isAsync: false),
-                Encoding.UTF8);
-            var stderrReader = new StreamReader(
-                new FileStream(new SafeFileHandle(errRead, ownsHandle: true), FileAccess.Read, bufferSize: 4096, isAsync: false),
-                Encoding.UTF8);
+            // Transfer raw pipe handles to SafeFileHandles immediately so catch block never double-closes.
+            var outSafe = new SafeFileHandle(outRead, ownsHandle: true);
+            outRead = IntPtr.Zero;
+            var errSafe = new SafeFileHandle(errRead, ownsHandle: true);
+            errRead = IntPtr.Zero;
+
+            StreamReader stdoutReader;
+            StreamReader stderrReader;
+            try
+            {
+                stdoutReader = new StreamReader(
+                    new FileStream(outSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
+                    Encoding.UTF8);
+                stderrReader = new StreamReader(
+                    new FileStream(errSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
+                    Encoding.UTF8);
+            }
+            catch
+            {
+                outSafe.Dispose();
+                errSafe.Dispose();
+                CloseIfValid(pi.hProcess);
+                throw;
+            }
 
             return new HiddenProcessSession(pi.hProcess, pi.dwProcessId, stdoutReader, stderrReader);
         }
@@ -179,7 +197,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         for (int i = 0; i < argument.Length; i++)
         {
             char c = argument[i];
-            if (c is ' ' or '\t' or '\n' or '\v' or '"')
+            if (c is ' ' or '\t' or '\r' or '\n' or '\v' or '"')
             {
                 needsQuotes = true;
                 break;
@@ -395,10 +413,13 @@ internal sealed class HiddenDesktopLauncher : IDisposable
 internal sealed class HiddenProcessSession : IDisposable
 {
     private const uint WaitObject0 = 0x00000000;
-    private const uint StillActive = 259;
+    private const uint WaitTimeout = 0x00000102;
 
+    private readonly object _handleLock = new();
     private readonly Process? _fallbackProcess;
     private IntPtr _processHandle;
+    private bool _hasExited;
+    private int _exitCode = -1;
     private bool _disposed;
 
     public int ProcessId { get; }
@@ -434,12 +455,24 @@ internal sealed class HiddenProcessSession : IDisposable
                 return _fallbackProcess.HasExited ? _fallbackProcess.ExitCode : -1;
             }
 
-            if (_processHandle != IntPtr.Zero && GetExitCodeProcess(_processHandle, out uint code) && code != StillActive)
+            lock (_handleLock)
             {
-                return unchecked((int)code);
-            }
+                if (_hasExited)
+                {
+                    return _exitCode;
+                }
 
-            return -1;
+                if (_processHandle != IntPtr.Zero &&
+                    WaitForSingleObject(_processHandle, 0) == WaitObject0 &&
+                    GetExitCodeProcess(_processHandle, out uint code))
+                {
+                    _hasExited = true;
+                    _exitCode = unchecked((int)code);
+                    return _exitCode;
+                }
+
+                return -1;
+            }
         }
     }
 
@@ -451,26 +484,33 @@ internal sealed class HiddenProcessSession : IDisposable
             return;
         }
 
-        if (_processHandle == IntPtr.Zero)
-        {
-            return;
-        }
-
         await Task.Run(() =>
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                IntPtr handle = _processHandle;
-                if (handle == IntPtr.Zero)
+                uint wait;
+                lock (_handleLock)
                 {
-                    return;
+                    if (_disposed || _processHandle == IntPtr.Zero)
+                    {
+                        return;
+                    }
+
+                    wait = WaitForSingleObject(_processHandle, 25);
+                    if (wait != WaitTimeout)
+                    {
+                        if (wait == WaitObject0 && GetExitCodeProcess(_processHandle, out uint code))
+                        {
+                            _hasExited = true;
+                            _exitCode = unchecked((int)code);
+                        }
+
+                        // Exit cleanly on WAIT_OBJECT_0 or WAIT_FAILED (never spin infinitely).
+                        return;
+                    }
                 }
 
-                uint wait = WaitForSingleObject(handle, 50);
-                if (wait == WaitObject0)
-                {
-                    return;
-                }
+                Thread.Sleep(15);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -490,41 +530,62 @@ internal sealed class HiddenProcessSession : IDisposable
             }
             catch
             {
-                // Fall through to PID kill.
-            }
-        }
-
-        if (ProcessId > 0)
-        {
-            try
-            {
-                using var proc = Process.GetProcessById(ProcessId);
-                if (!proc.HasExited)
-                {
-                    proc.Kill(entireProcessTree: true);
-                }
-            }
-            catch
-            {
                 // Already exited.
             }
+
+            return;
         }
 
-        IntPtr handle = _processHandle;
-        if (handle != IntPtr.Zero)
+        lock (_handleLock)
         {
-            _ = TerminateProcess(handle, 1);
+            if (_disposed || _processHandle == IntPtr.Zero)
+            {
+                return;
+            }
+
+            // Confirm our exact handle is still alive before touching ProcessId (prevents PID reuse race).
+            if (WaitForSingleObject(_processHandle, 0) == WaitObject0)
+            {
+                return;
+            }
+
+            if (ProcessId > 0)
+            {
+                try
+                {
+                    using var proc = Process.GetProcessById(ProcessId);
+                    if (!proc.HasExited)
+                    {
+                        proc.Kill(entireProcessTree: true);
+                    }
+                }
+                catch
+                {
+                    // Fall through to TerminateProcess.
+                }
+            }
+
+            _ = TerminateProcess(_processHandle, 1);
         }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_handleLock)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _disposed = true;
+            _disposed = true;
+
+            if (_processHandle != IntPtr.Zero)
+            {
+                _ = CloseHandle(_processHandle);
+                _processHandle = IntPtr.Zero;
+            }
+        }
 
         try { StandardOutput.Dispose(); } catch { }
         try { StandardError.Dispose(); } catch { }
@@ -532,12 +593,6 @@ internal sealed class HiddenProcessSession : IDisposable
         if (_fallbackProcess is not null)
         {
             try { _fallbackProcess.Dispose(); } catch { }
-        }
-
-        IntPtr handle = Interlocked.Exchange(ref _processHandle, IntPtr.Zero);
-        if (handle != IntPtr.Zero)
-        {
-            _ = CloseHandle(handle);
         }
     }
 

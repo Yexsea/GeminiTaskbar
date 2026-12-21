@@ -13,6 +13,7 @@ internal sealed class ProcessJobTracker : IDisposable
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JobObjectLimitKillOnJobClose = 0x00002000;
 
+    private readonly object _lock = new();
     private IntPtr _jobHandle;
     private bool _disposed;
 
@@ -51,46 +52,55 @@ internal sealed class ProcessJobTracker : IDisposable
 
     public void TryAssignProcess(Process process)
     {
-        if (_disposed || _jobHandle == IntPtr.Zero)
+        lock (_lock)
         {
-            return;
-        }
-
-        try
-        {
-            if (!process.HasExited)
+            if (_disposed || _jobHandle == IntPtr.Zero)
             {
-                _ = AssignProcessToJobObject(_jobHandle, process.Handle);
+                return;
             }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException)
-        {
-            // Non-fatal: process may have exited or already be in a restricted nested job on older Windows builds.
+
+            try
+            {
+                if (!process.HasExited)
+                {
+                    _ = AssignProcessToJobObject(_jobHandle, process.Handle);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException)
+            {
+                // Non-fatal: process may have exited or already be in a restricted nested job on older Windows builds.
+            }
         }
     }
 
     public void TryAssignProcessHandle(IntPtr processHandle)
     {
-        if (_disposed || _jobHandle == IntPtr.Zero || processHandle == IntPtr.Zero)
+        lock (_lock)
         {
-            return;
-        }
+            if (_disposed || _jobHandle == IntPtr.Zero || processHandle == IntPtr.Zero)
+            {
+                return;
+            }
 
-        _ = AssignProcessToJobObject(_jobHandle, processHandle);
+            _ = AssignProcessToJobObject(_jobHandle, processHandle);
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_lock)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _disposed = true;
-        if (_jobHandle != IntPtr.Zero)
-        {
-            CloseHandle(_jobHandle);
-            _jobHandle = IntPtr.Zero;
+            _disposed = true;
+            if (_jobHandle != IntPtr.Zero)
+            {
+                CloseHandle(_jobHandle);
+                _jobHandle = IntPtr.Zero;
+            }
         }
     }
 

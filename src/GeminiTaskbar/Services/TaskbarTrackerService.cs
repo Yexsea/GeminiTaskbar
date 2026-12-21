@@ -37,6 +37,8 @@ public sealed class TaskbarTrackerService : IDisposable
     private volatile string? _lastActiveAppProcess;
     private int _refreshInFlight;
     private int _pendingForceRebind;
+    private IntPtr _pendingFgHwnd;
+    private int _fgTrackInFlight;
     private bool _started;
     private bool _disposed;
 
@@ -227,7 +229,7 @@ public sealed class TaskbarTrackerService : IDisposable
                 RequestRefresh();
             }
         }
-        else if (eventType == NativeMethods.EVENT_OBJECT_HIDE)
+        else if (eventType == NativeMethods.EVENT_OBJECT_HIDE && idObject == 0)
         {
             // Immediately reclaim top Z-order the millisecond Start Menu or Win+S SearchHost hides
             string cls = NativeMethods.GetWindowClassName(hwnd);
@@ -245,44 +247,68 @@ public sealed class TaskbarTrackerService : IDisposable
     {
         if (hwnd == IntPtr.Zero || hwnd == _ownHwnd || hwnd == _cachedTaskbarHwnd) return;
 
+        Interlocked.Exchange(ref _pendingFgHwnd, hwnd);
+        if (Interlocked.Exchange(ref _fgTrackInFlight, 1) == 1) return;
+
         Task.Run(() =>
         {
             try
             {
-                string cls = NativeMethods.GetWindowClassName(hwnd);
-                if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
-                    or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+                while (!_disposed)
                 {
-                    return;
-                }
+                    IntPtr target = Interlocked.Exchange(ref _pendingFgHwnd, IntPtr.Zero);
+                    if (target == IntPtr.Zero) break;
 
-                _ = NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
-                if (pid == 0) return;
-
-                using var proc = Process.GetProcessById((int)pid);
-                string name = proc.ProcessName;
-                if (string.IsNullOrWhiteSpace(name) ||
-                    string.Equals(name, "GeminiTaskbar", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-
-                if (!string.Equals(_lastActiveAppProcess, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    _lastActiveAppProcess = name;
-                    if (!_disposed)
+                    try
                     {
-                        _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                        string cls = NativeMethods.GetWindowClassName(target);
+                        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+                            or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
                         {
-                            if (!_disposed) ActiveAppChanged?.Invoke(name);
-                        });
+                            continue;
+                        }
+
+                        _ = NativeMethods.GetWindowThreadProcessId(target, out uint pid);
+                        if (pid == 0) continue;
+
+                        using var proc = Process.GetProcessById((int)pid);
+                        string name = proc.ProcessName;
+                        if (string.IsNullOrWhiteSpace(name) ||
+                            string.Equals(name, "GeminiTaskbar", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        if (!string.Equals(_lastActiveAppProcess, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _lastActiveAppProcess = name;
+                            if (!_disposed)
+                            {
+                                _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                                {
+                                    if (!_disposed) ActiveAppChanged?.Invoke(name);
+                                });
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Process may have exited or require higher privileges
                     }
                 }
             }
-            catch
+            finally
             {
-                // Process may have exited or require higher privileges
+                Interlocked.Exchange(ref _fgTrackInFlight, 0);
+                if (!_disposed)
+                {
+                    IntPtr remaining = Interlocked.Exchange(ref _pendingFgHwnd, IntPtr.Zero);
+                    if (remaining != IntPtr.Zero)
+                    {
+                        TrackForegroundProcessAsync(remaining);
+                    }
+                }
             }
         });
     }
