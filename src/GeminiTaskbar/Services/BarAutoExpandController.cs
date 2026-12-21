@@ -9,10 +9,13 @@ namespace GeminiTaskbar.Services;
 
 /// <summary>
 /// Computes accurate text-measured target dimensions and smoothly interpolates the taskbar
-/// pill's width and height as the user types or clears text.
+/// pill's width and height as the user types without transient wrap/bloat jitter.
 /// </summary>
 internal sealed class BarAutoExpandController
 {
+    private const double HorizontalChromeDip = 94.0;
+    private const double TextAreaChromeDip = 80.0;
+
     private readonly TextBox _promptTextBox;
     private readonly DispatcherTimer _animTimer;
     private readonly Action<TaskbarSnapshot, int, int> _applyBounds;
@@ -24,6 +27,7 @@ internal sealed class BarAutoExpandController
     private int _targetWidthPx = 220;
     private int _currentHeightPx = 32;
     private int _targetHeightPx = 32;
+    private bool _shouldWrapAtMaxWidth;
 
     public BarAutoExpandController(
         TextBox promptTextBox,
@@ -46,10 +50,10 @@ internal sealed class BarAutoExpandController
     {
         _lastSnapshot = snapshot;
 
-        int desiredWidth = ComputeDesiredWidthPx(snapshot, settings, isFocused);
-        int desiredHeight = ComputeDesiredHeightPx(snapshot, settings, desiredWidth);
+        var (desiredWidth, desiredHeight, needsWrap) = ComputeDesiredBounds(snapshot, settings, isFocused);
         _targetWidthPx = desiredWidth;
         _targetHeightPx = desiredHeight;
+        _shouldWrapAtMaxWidth = needsWrap;
 
         if (_currentWidthPx < 100 || !settings.EnableAutoExpand)
         {
@@ -61,6 +65,7 @@ internal sealed class BarAutoExpandController
             _currentHeightPx = desiredHeight;
         }
 
+        SyncTextWrapping(snapshot, settings);
         _applyBounds(snapshot, _currentWidthPx, _currentHeightPx);
         if (_currentWidthPx != _targetWidthPx || _currentHeightPx != _targetHeightPx)
         {
@@ -76,8 +81,9 @@ internal sealed class BarAutoExpandController
         }
 
         _lastSnapshot = snapshot;
-        int nextWidth = ComputeDesiredWidthPx(snapshot, settings, isFocused);
-        int nextHeight = ComputeDesiredHeightPx(snapshot, settings, nextWidth);
+        var (nextWidth, nextHeight, needsWrap) = ComputeDesiredBounds(snapshot, settings, isFocused);
+        _shouldWrapAtMaxWidth = needsWrap;
+        SyncTextWrapping(snapshot, settings);
 
         if (nextWidth == _targetWidthPx && nextHeight == _targetHeightPx)
         {
@@ -92,6 +98,7 @@ internal sealed class BarAutoExpandController
             _currentWidthPx = _targetWidthPx;
             _currentHeightPx = _targetHeightPx;
             _animTimer.Stop();
+            SyncTextWrapping(snapshot, settings);
             _applyBounds(snapshot, _currentWidthPx, _currentHeightPx);
         }
         else
@@ -115,6 +122,7 @@ internal sealed class BarAutoExpandController
         {
             _currentWidthPx = _targetWidthPx;
             _currentHeightPx = _targetHeightPx;
+            ApplyWrapState(_shouldWrapAtMaxWidth);
             _applyBounds(_lastSnapshot, _currentWidthPx, _currentHeightPx);
             _animTimer.Stop();
             return;
@@ -122,7 +130,7 @@ internal sealed class BarAutoExpandController
 
         if (Math.Abs(wDiff) > 2)
         {
-            int wStep = (int)Math.Round(wDiff * 0.28);
+            int wStep = (int)Math.Round(wDiff * 0.42);
             _currentWidthPx += wStep == 0 ? Math.Sign(wDiff) : wStep;
         }
         else
@@ -130,17 +138,46 @@ internal sealed class BarAutoExpandController
             _currentWidthPx = _targetWidthPx;
         }
 
-        if (Math.Abs(hDiff) > 2)
+        // Only expand vertically once horizontal width has reached (or is within 12px of) target width,
+        // preventing the bar from bloating taller while still stretching horizontally.
+        bool readyForVerticalGrowth = hDiff <= 0 || Math.Abs(_targetWidthPx - _currentWidthPx) <= 12;
+        if (readyForVerticalGrowth && Math.Abs(hDiff) > 2)
         {
-            int hStep = (int)Math.Round(hDiff * 0.30);
+            int hStep = (int)Math.Round(hDiff * 0.35);
             _currentHeightPx += hStep == 0 ? Math.Sign(hDiff) : hStep;
         }
-        else
+        else if (Math.Abs(hDiff) <= 2)
         {
             _currentHeightPx = _targetHeightPx;
         }
 
+        ApplyWrapState(_shouldWrapAtMaxWidth && Math.Abs(_targetWidthPx - _currentWidthPx) <= 8);
         _applyBounds(_lastSnapshot, _currentWidthPx, _currentHeightPx);
+    }
+
+    private void SyncTextWrapping(TaskbarSnapshot snapshot, AppSettings settings)
+    {
+        if (!_shouldWrapAtMaxWidth)
+        {
+            ApplyWrapState(false);
+            return;
+        }
+
+        double dpi = snapshot.DpiScale > 0.1 ? snapshot.DpiScale : 1.0;
+        int maxPx = settings.EnableAutoExpand
+            ? Math.Max(snapshot.BarRect.Width, (int)Math.Round(settings.MaxExpandedWidthPx * dpi))
+            : snapshot.BarRect.Width;
+
+        ApplyWrapState(_currentWidthPx >= maxPx - 8);
+    }
+
+    private void ApplyWrapState(bool wrap)
+    {
+        TextWrapping desired = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        if (_promptTextBox.TextWrapping != desired)
+        {
+            _promptTextBox.TextWrapping = desired;
+        }
     }
 
     private Typeface GetCachedTypeface()
@@ -158,17 +195,30 @@ internal sealed class BarAutoExpandController
         return _cachedTypeface;
     }
 
-    private int ComputeDesiredWidthPx(TaskbarSnapshot snapshot, AppSettings settings, bool isFocused)
+    private (int WidthPx, int HeightPx, bool NeedsWrap) ComputeDesiredBounds(
+        TaskbarSnapshot snapshot,
+        AppSettings settings,
+        bool isFocused)
     {
         int baseWidth = snapshot.BarRect.Width;
+        int baseHeight = snapshot.UsingNativeSearchSlot && snapshot.BarRect.Height == 31
+            ? 32
+            : snapshot.BarRect.Height;
+
         string text = _promptTextBox.Text;
-        if (!settings.EnableAutoExpand || (!isFocused && string.IsNullOrEmpty(text)) || string.IsNullOrEmpty(text))
+        if (string.IsNullOrEmpty(text))
         {
-            return baseWidth;
+            return (baseWidth, baseHeight, false);
         }
 
         double dpi = snapshot.DpiScale > 0.1 ? snapshot.DpiScale : 1.0;
-        var formatted = new FormattedText(
+        int maxAllowedRight = snapshot.MonitorBounds.Right - 12;
+        int maxExpandedPx = settings.EnableAutoExpand
+            ? Math.Min((int)Math.Round(settings.MaxExpandedWidthPx * dpi), Math.Max(baseWidth, maxAllowedRight - snapshot.BarRect.Left))
+            : baseWidth;
+        int effectiveMaxWidthPx = Math.Max(baseWidth, maxExpandedPx);
+
+        var singleLineFormatted = new FormattedText(
             text,
             CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
@@ -177,62 +227,56 @@ internal sealed class BarAutoExpandController
             Brushes.White,
             dpi);
 
-        int chromePx = (int)Math.Round(76 * dpi);
-        int needed = chromePx + (int)Math.Ceiling(formatted.WidthIncludingTrailingWhitespace * dpi);
-        int maxPx = (int)Math.Round(settings.MaxExpandedWidthPx * dpi);
-        return Math.Clamp(needed, baseWidth, Math.Max(baseWidth, maxPx));
-    }
+        int chromePx = (int)Math.Round(HorizontalChromeDip * dpi);
+        int rawNeededWidthPx = chromePx + (int)Math.Ceiling(singleLineFormatted.WidthIncludingTrailingWhitespace * dpi);
 
-    private int ComputeDesiredHeightPx(TaskbarSnapshot snapshot, AppSettings settings, int widthPx)
-    {
-        int baseHeight = snapshot.UsingNativeSearchSlot && snapshot.BarRect.Height == 31
-            ? 32
-            : snapshot.BarRect.Height;
-
-        string text = _promptTextBox.Text;
-        if (string.IsNullOrEmpty(text))
+        // When auto-expand is enabled and the single-line text still fits within MaxExpandedWidthPx,
+        // grow smoothly horizontally ONLY — keep height strictly locked at baseHeight (zero vertical jitter).
+        if (!isFocused && !settings.EnableAutoExpand)
         {
-            return baseHeight;
+            return (baseWidth, baseHeight, false);
         }
 
-        double dpi = snapshot.DpiScale > 0.1 ? snapshot.DpiScale : 1.0;
-        int maxPx = (int)Math.Round(settings.MaxExpandedWidthPx * dpi);
-        bool atMaxWidth = !settings.EnableAutoExpand || widthPx >= maxPx - 4;
+        bool exceedsMaxWidth = rawNeededWidthPx > effectiveMaxWidthPx || text.Contains('\n');
+        int targetWidthPx = settings.EnableAutoExpand
+            ? Math.Clamp(rawNeededWidthPx, baseWidth, effectiveMaxWidthPx)
+            : baseWidth;
 
-        int actualLines = _promptTextBox.IsLoaded ? Math.Max(1, _promptTextBox.LineCount) : 1;
-        int estimatedLines = 1;
-
-        if (atMaxWidth)
+        if (!exceedsMaxWidth)
         {
-            double textAreaWidthDip = Math.Max(80.0, (widthPx / dpi) - 66.0);
-            var formatted = new FormattedText(
-                text,
-                CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight,
-                GetCachedTypeface(),
-                _promptTextBox.FontSize,
-                Brushes.White,
-                dpi)
-            {
-                MaxTextWidth = textAreaWidthDip
-            };
-
-            double singleLineHeightDip = Math.Max(17.5, _promptTextBox.FontSize * 1.35);
-            estimatedLines = Math.Max(1, (int)Math.Ceiling(formatted.Height / singleLineHeightDip));
-
-            double totalWidthDip = formatted.WidthIncludingTrailingWhitespace;
-            int charWrapLines = (int)Math.Ceiling(totalWidthDip / Math.Max(60.0, textAreaWidthDip - 4.0));
-            estimatedLines = Math.Max(estimatedLines, charWrapLines);
+            return (targetWidthPx, baseHeight, false);
         }
 
-        int lines = Math.Clamp(Math.Max(actualLines, estimatedLines), 1, 5);
+        // Only compute multi-line height once text genuinely overflows the full expanded width.
+        double textAreaWidthDip = Math.Max(80.0, (targetWidthPx / dpi) - TextAreaChromeDip);
+        var wrappedFormatted = new FormattedText(
+            text,
+            CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,
+            GetCachedTypeface(),
+            _promptTextBox.FontSize,
+            Brushes.White,
+            dpi)
+        {
+            MaxTextWidth = textAreaWidthDip
+        };
+
+        double singleLineHeightDip = Math.Max(17.5, _promptTextBox.FontSize * 1.35);
+        int estimatedLines = Math.Max(1, (int)Math.Ceiling(wrappedFormatted.Height / singleLineHeightDip));
+
+        // Account for unspaced long tokens (e.g. long URLs) that break mid-word.
+        int charWrapLines = (int)Math.Ceiling(singleLineFormatted.WidthIncludingTrailingWhitespace / Math.Max(60.0, textAreaWidthDip - 4.0));
+        estimatedLines = Math.Max(estimatedLines, charWrapLines);
+
+        int lines = Math.Clamp(estimatedLines, 1, 5);
         if (lines <= 1)
         {
-            return baseHeight;
+            return (targetWidthPx, baseHeight, true);
         }
 
         int extraLinePx = (int)Math.Round(19.0 * dpi);
         int maxHeightPx = (int)Math.Round(118.0 * dpi);
-        return Math.Clamp(baseHeight + ((lines - 1) * extraLinePx), baseHeight, maxHeightPx);
+        int targetHeightPx = Math.Clamp(baseHeight + ((lines - 1) * extraLinePx), baseHeight, maxHeightPx);
+        return (targetWidthPx, targetHeightPx, true);
     }
 }

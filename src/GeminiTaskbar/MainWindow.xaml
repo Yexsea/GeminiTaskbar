@@ -268,7 +268,7 @@
                                  FontWeight="Normal"
                                  Padding="0,2,0,2"
                                  Margin="0"
-                                 TextWrapping="Wrap"
+                                 TextWrapping="NoWrap"
                                  VerticalContentAlignment="Center"
                                  HorizontalScrollBarVisibility="Disabled"
                                  VerticalScrollBarVisibility="Hidden"
