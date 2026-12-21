@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using GeminiTaskbar.Models;
+using GeminiTaskbar.Services;
 
 namespace GeminiTaskbar;
 
@@ -13,6 +14,40 @@ public partial class SettingsWindow : System.Windows.Window
 {
     private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
     private const int DwmwaUseImmersiveDarkMode = 20;
+
+    private static readonly string[] CommonAgyModels =
+    [
+        "gemini-4-hydrogen-low",
+        "gemini-helium-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-helium-medium"
+    ];
+
+    private static readonly ProviderOption[] AvailableProviders =
+    [
+        new("Gemini", "Gemini (agy)"),
+        new("Claude", "Claude (claude)"),
+        new("ChatGpt", "ChatGPT (codex)")
+    ];
+
+    private static readonly string[] CommonClaudeModels =
+    [
+        "haiku",
+        "sonnet",
+        "opus"
+    ];
+
+    private static readonly string[] CommonChatGptModels =
+    [
+        "gpt-5.1-codex-mini",
+        "gpt-5.4-mini",
+        "gpt-5.3-codex",
+        "o4-mini"
+    ];
+
+    public sealed record ThemeOption(string Key, string Label);
+
+    public sealed record ProviderOption(string Key, string Label);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -22,6 +57,15 @@ public partial class SettingsWindow : System.Windows.Window
     public SettingsWindow(AppSettings currentSettings)
     {
         InitializeComponent();
+
+        ThemeComboBox.ItemsSource = ThemeService.AvailableThemes
+            .Select(static item => new ThemeOption(item.Key, item.Label))
+            .ToList();
+
+        ActiveProviderComboBox.ItemsSource = AvailableProviders;
+        AgyModelComboBox.ItemsSource = CommonAgyModels;
+        ClaudeModelComboBox.ItemsSource = CommonClaudeModels;
+        ChatGptModelComboBox.ItemsSource = CommonChatGptModels;
 
         ResultSettings = currentSettings?.Clone() ?? new AppSettings();
         ResultSettings.Normalize();
@@ -58,20 +102,52 @@ public partial class SettingsWindow : System.Windows.Window
 
     private void PopulateFields(AppSettings settings)
     {
+        ThemeComboBox.SelectedValue = settings.ThemeName;
+        if (ThemeComboBox.SelectedValue is null && ThemeComboBox.Items.Count > 0)
+        {
+            ThemeComboBox.SelectedIndex = 0;
+        }
+
+        EnableAutoExpandCheckBox.IsChecked = settings.EnableAutoExpand;
+        MaxExpandedWidthTextBox.Text = settings.MaxExpandedWidthPx.ToString(CultureInfo.InvariantCulture);
+        EnableDynamicPlaceholdersCheckBox.IsChecked = settings.EnableDynamicPlaceholders;
+        EnableVoiceButtonCheckBox.IsChecked = settings.EnableVoiceButton;
+        EnableQuickPreviewBubbleCheckBox.IsChecked = settings.EnableQuickPreviewBubble;
+        EnableExperimentalMultilineCheckBox.IsChecked = settings.EnableExperimentalMultiline;
+
         var lines = settings.Placeholders ?? [];
         PlaceholdersTextBox.Text = string.Join(Environment.NewLine, lines);
-
         DisplayDurationTextBox.Text = settings.DisplayDurationMs.ToString(CultureInfo.InvariantCulture);
         CharDropDelayTextBox.Text = settings.CharDropDelayMs.ToString(CultureInfo.InvariantCulture);
         CharTypeDelayTextBox.Text = settings.CharTypeDelayMs.ToString(CultureInfo.InvariantCulture);
         EnableTypingAnimationsCheckBox.IsChecked = settings.EnableTypingAnimations;
+        EnableAuroraBorderCheckBox.IsChecked = settings.EnableAuroraBorder;
+        EnableMagneticLogoCheckBox.IsChecked = settings.EnableMagneticLogo;
+        EnableSmoothCaretCheckBox.IsChecked = settings.EnableSmoothCaret;
+        EnableSparkleDissolveCheckBox.IsChecked = settings.EnableSparkleDissolve;
 
+        PreferAgyQuickAnswerCheckBox.IsChecked = settings.PreferAgyQuickAnswer;
+        ActiveProviderComboBox.SelectedValue = settings.ActiveProvider;
+        if (ActiveProviderComboBox.SelectedValue is null && ActiveProviderComboBox.Items.Count > 0)
+        {
+            ActiveProviderComboBox.SelectedIndex = 0;
+        }
+
+        AgyModelComboBox.Text = settings.AgyModel ?? "gemini-4-hydrogen-low";
+        AgyExePathTextBox.Text = settings.AgyExePath ?? "agy";
+        ClaudeModelComboBox.Text = settings.ClaudeModel ?? "haiku";
+        ClaudeExePathTextBox.Text = settings.ClaudeExePath ?? "claude";
+        ChatGptModelComboBox.Text = settings.ChatGptModel ?? "gpt-5.1-codex-mini";
+        ChatGptExePathTextBox.Text = settings.ChatGptExePath ?? "codex";
         DefaultNewChatCheckBox.IsChecked = settings.DefaultNewChat;
         AnchorOverlayAboveBarCheckBox.IsChecked = settings.AnchorOverlayAboveBar;
         OverlayGapTextBox.Text = settings.OverlayGapPx.ToString(CultureInfo.InvariantCulture);
         GeminiExePathTextBox.Text = settings.GeminiExePath ?? string.Empty;
 
+        EnableGamePauseModeCheckBox.IsChecked = settings.EnableGamePauseMode;
+        EnablePowerSaverOnBatteryCheckBox.IsChecked = settings.EnablePowerSaverOnBattery;
         StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
+
         ClearValidationError();
     }
 
@@ -122,27 +198,33 @@ public partial class SettingsWindow : System.Windows.Window
     {
         ClearValidationError();
 
-        if (!TryParseNonNegativeInt(DisplayDurationTextBox.Text, out int displayDurationMs))
+        if (!TryParseIntInRange(MaxExpandedWidthTextBox.Text, 240, 680, out int maxExpandedWidthPx))
         {
-            ShowValidationError("Bekleme süresi geçerli bir tam sayı (ms) olmalıdır.", DisplayDurationTextBox);
+            ShowValidationError("Maks. genişlik 240 ile 680 px arasında geçerli bir tam sayı olmalıdır.", MaxExpandedWidthTextBox);
             return;
         }
 
-        if (!TryParseNonNegativeInt(CharDropDelayTextBox.Text, out int charDropDelayMs))
+        if (!TryParseIntInRange(DisplayDurationTextBox.Text, 1000, 600000, out int displayDurationMs))
         {
-            ShowValidationError("Harf düşüş aralığı geçerli bir tam sayı (ms) olmalıdır.", CharDropDelayTextBox);
+            ShowValidationError("Bekleme süresi 1000 ile 600000 ms arasında geçerli bir tam sayı olmalıdır.", DisplayDurationTextBox);
             return;
         }
 
-        if (!TryParseNonNegativeInt(CharTypeDelayTextBox.Text, out int charTypeDelayMs))
+        if (!TryParseIntInRange(CharDropDelayTextBox.Text, 10, 150, out int charDropDelayMs))
         {
-            ShowValidationError("Yazım hızı aralığı geçerli bir tam sayı (ms) olmalıdır.", CharTypeDelayTextBox);
+            ShowValidationError("Harf düşüş aralığı 10 ile 150 ms arasında geçerli bir tam sayı olmalıdır.", CharDropDelayTextBox);
             return;
         }
 
-        if (!TryParseNonNegativeInt(OverlayGapTextBox.Text, out int overlayGapPx))
+        if (!TryParseIntInRange(CharTypeDelayTextBox.Text, 15, 180, out int charTypeDelayMs))
         {
-            ShowValidationError("Dikey boşluk geçerli bir tam sayı (px) olmalıdır.", OverlayGapTextBox);
+            ShowValidationError("Yazım hızı aralığı 15 ile 180 ms arasında geçerli bir tam sayı olmalıdır.", CharTypeDelayTextBox);
+            return;
+        }
+
+        if (!TryParseIntInRange(OverlayGapTextBox.Text, 0, 64, out int overlayGapPx))
+        {
+            ShowValidationError("Dikey boşluk 0 ile 64 px arasında geçerli bir tam sayı olmalıdır.", OverlayGapTextBox);
             return;
         }
 
@@ -152,16 +234,49 @@ public partial class SettingsWindow : System.Windows.Window
             .Where(static line => line.Length > 0)
             .ToList();
 
+        var selectedTheme = ThemeComboBox.SelectedValue as string ?? "GeminiGlass";
+        var selectedProvider = ActiveProviderComboBox.SelectedValue as string ?? "Gemini";
+        var agyModel = AgyModelComboBox.Text?.Trim();
+        var agyExePath = AgyExePathTextBox.Text.Trim();
+        var claudeModel = ClaudeModelComboBox.Text?.Trim();
+        var claudeExePath = ClaudeExePathTextBox.Text.Trim();
+        var chatGptModel = ChatGptModelComboBox.Text?.Trim();
+        var chatGptExePath = ChatGptExePathTextBox.Text.Trim();
+
         var updated = ResultSettings.Clone();
+        updated.ThemeName = selectedTheme;
+        updated.EnableAutoExpand = EnableAutoExpandCheckBox.IsChecked == true;
+        updated.MaxExpandedWidthPx = maxExpandedWidthPx;
+        updated.EnableDynamicPlaceholders = EnableDynamicPlaceholdersCheckBox.IsChecked == true;
+        updated.EnableVoiceButton = EnableVoiceButtonCheckBox.IsChecked == true;
+        updated.EnableQuickPreviewBubble = EnableQuickPreviewBubbleCheckBox.IsChecked == true;
+        updated.EnableExperimentalMultiline = EnableExperimentalMultilineCheckBox.IsChecked == true;
+
         updated.Placeholders = placeholders;
         updated.DisplayDurationMs = displayDurationMs;
         updated.CharDropDelayMs = charDropDelayMs;
         updated.CharTypeDelayMs = charTypeDelayMs;
         updated.EnableTypingAnimations = EnableTypingAnimationsCheckBox.IsChecked == true;
+        updated.EnableAuroraBorder = EnableAuroraBorderCheckBox.IsChecked == true;
+        updated.EnableMagneticLogo = EnableMagneticLogoCheckBox.IsChecked == true;
+        updated.EnableSmoothCaret = EnableSmoothCaretCheckBox.IsChecked == true;
+        updated.EnableSparkleDissolve = EnableSparkleDissolveCheckBox.IsChecked == true;
+
+        updated.PreferAgyQuickAnswer = PreferAgyQuickAnswerCheckBox.IsChecked == true;
+        updated.ActiveProvider = selectedProvider;
+        updated.AgyModel = string.IsNullOrWhiteSpace(agyModel) ? "gemini-4-hydrogen-low" : agyModel;
+        updated.AgyExePath = string.IsNullOrWhiteSpace(agyExePath) ? "agy" : agyExePath;
+        updated.ClaudeModel = string.IsNullOrWhiteSpace(claudeModel) ? "haiku" : claudeModel;
+        updated.ClaudeExePath = string.IsNullOrWhiteSpace(claudeExePath) ? "claude" : claudeExePath;
+        updated.ChatGptModel = string.IsNullOrWhiteSpace(chatGptModel) ? "gpt-5.1-codex-mini" : chatGptModel;
+        updated.ChatGptExePath = string.IsNullOrWhiteSpace(chatGptExePath) ? "codex" : chatGptExePath;
         updated.DefaultNewChat = DefaultNewChatCheckBox.IsChecked == true;
         updated.AnchorOverlayAboveBar = AnchorOverlayAboveBarCheckBox.IsChecked == true;
         updated.OverlayGapPx = overlayGapPx;
         updated.GeminiExePath = GeminiExePathTextBox.Text.Trim();
+
+        updated.EnableGamePauseMode = EnableGamePauseModeCheckBox.IsChecked == true;
+        updated.EnablePowerSaverOnBattery = EnablePowerSaverOnBatteryCheckBox.IsChecked == true;
         updated.StartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
         updated.Normalize();
 
@@ -170,9 +285,11 @@ public partial class SettingsWindow : System.Windows.Window
         Close();
     }
 
-    private static bool TryParseNonNegativeInt(string? raw, out int value)
+    private static bool TryParseIntInRange(string? raw, int min, int max, out int value)
     {
-        if (int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value >= 0)
+        if (int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+            && value >= min
+            && value <= max)
         {
             return true;
         }
@@ -185,8 +302,11 @@ public partial class SettingsWindow : System.Windows.Window
     {
         ValidationTextBlock.Text = message;
         ValidationTextBlock.Visibility = Visibility.Visible;
-        targetControl.Focus();
-        targetControl.SelectAll();
+        if (targetControl.IsEnabled)
+        {
+            targetControl.Focus();
+            targetControl.SelectAll();
+        }
     }
 
     private void ClearValidationError()

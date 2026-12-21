@@ -12,15 +12,18 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         Topmost="True"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True">
+        UseLayoutRounding="False"
+        SnapsToDevicePixels="False"
+        TextOptions.TextRenderingMode="Grayscale"
+        TextOptions.TextFormattingMode="Ideal"
+        RenderOptions.ClearTypeHint="Enabled">
 
     <Window.Resources>
         <Style x:Key="DarkContextMenuStyle" TargetType="ContextMenu">
-            <Setter Property="Background" Value="#FF2B2B2B" />
-            <Setter Property="BorderBrush" Value="#FF454545" />
+            <Setter Property="Background" Value="#F223252D" />
+            <Setter Property="BorderBrush" Value="#FF454856" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#FFF3F3F3" />
+            <Setter Property="Foreground" Value="#FFF3F5FA" />
             <Setter Property="Padding" Value="4" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -28,10 +31,10 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
+                                CornerRadius="9"
                                 Padding="{TemplateBinding Padding}">
                             <Border.Effect>
-                                <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.45" Color="Black" />
+                                <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.48" Color="Black" />
                             </Border.Effect>
                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </Border>
@@ -41,43 +44,74 @@
         </Style>
 
         <Style x:Key="DarkMenuItemStyle" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#FFF3F3F3" />
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="Foreground" Value="#FFF3F5FA" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="Padding" Value="10,6" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="ItemBorder"
-                                Background="Transparent"
-                                CornerRadius="5"
-                                Padding="{TemplateBinding Padding}"
-                                Margin="0,1">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="18" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="CheckGlyph"
-                                           Grid.Column="0"
-                                           Text="✓"
-                                           Foreground="#FF7AA2F7"
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left"
-                                           Visibility="Collapsed" />
-                                <ContentPresenter Grid.Column="1"
-                                                  ContentSource="Header"
-                                                  VerticalAlignment="Center"
-                                                  RecognizesAccessKey="True" />
-                            </Grid>
-                        </Border>
+                        <Grid>
+                            <Border x:Name="ItemBorder"
+                                    Background="Transparent"
+                                    CornerRadius="5"
+                                    Padding="{TemplateBinding Padding}"
+                                    Margin="0,1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="18" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="CheckGlyph"
+                                               Grid.Column="0"
+                                               Text="✓"
+                                               Foreground="#FF7AA2F7"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Left"
+                                               Visibility="Collapsed" />
+                                    <ContentPresenter Grid.Column="1"
+                                                      ContentSource="Header"
+                                                      VerticalAlignment="Center"
+                                                      RecognizesAccessKey="True" />
+                                    <TextBlock x:Name="SubArrow"
+                                               Grid.Column="2"
+                                               Text="›"
+                                               Margin="12,0,0,0"
+                                               Foreground="#FF9AA0AE"
+                                               VerticalAlignment="Center"
+                                               Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup"
+                                   AllowsTransparency="True"
+                                   Placement="Right"
+                                   HorizontalOffset="4"
+                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border Background="#F223252D"
+                                        BorderBrush="#FF454856"
+                                        BorderThickness="1"
+                                        CornerRadius="9"
+                                        Padding="4">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.48" Color="Black" />
+                                    </Border.Effect>
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Popup>
+                        </Grid>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="HasItems" Value="True">
+                                <Setter TargetName="SubArrow" Property="Visibility" Value="Visible" />
+                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#FF3E3E3E" />
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#FF383B47" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#FF888888" />
@@ -93,136 +127,247 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
-                        <Border Height="1" Background="#FF424242" />
+                        <Border Height="1" Background="#FF424552" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <LinearGradientBrush x:Key="GeminiSparkleBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF4E8DF7" Offset="0.0" />
-            <GradientStop Color="#FF8E6CF8" Offset="0.52" />
-            <GradientStop Color="#FF4EC9F7" Offset="1.0" />
+        <!-- Animation #10: Success Shimmer Diagonal Sweep Brush -->
+        <LinearGradientBrush x:Key="SuccessShimmerBrush" StartPoint="0,0" EndPoint="1,0.35">
+            <GradientStop Color="#00FFFFFF" Offset="0.0" />
+            <GradientStop Color="#48A8C7FA" Offset="0.45" />
+            <GradientStop Color="#66FFFFFF" Offset="0.52" />
+            <GradientStop Color="#38A8C7FA" Offset="0.60" />
+            <GradientStop Color="#00FFFFFF" Offset="1.0" />
         </LinearGradientBrush>
     </Window.Resources>
 
-    <Border x:Name="PillBorder"
-            CornerRadius="16"
-            Background="#FF333333"
-            BorderBrush="#FF484848"
-            BorderThickness="1"
-            Cursor="IBeam"
-            MouseEnter="PillBorder_MouseEnter"
-            MouseLeave="PillBorder_MouseLeave"
-            MouseLeftButtonDown="PillBorder_MouseLeftButtonDown">
+    <Grid x:Name="RootPillGrid"
+          MouseEnter="PillBorder_MouseEnter"
+          MouseLeave="PillBorder_MouseLeave"
+          MouseMove="RootPillGrid_MouseMove"
+          MouseLeftButtonDown="PillBorder_MouseLeftButtonDown">
 
-        <Border.ContextMenu>
-            <ContextMenu x:Name="BarContextMenu" Style="{StaticResource DarkContextMenuStyle}">
-                <MenuItem Header="Gemini Mini Ekranını Aç"
-                          Style="{StaticResource DarkMenuItemStyle}"
-                          Click="MenuOpenMiniOverlay_Click" />
-                <MenuItem Header="Ayarlar..."
-                          Style="{StaticResource DarkMenuItemStyle}"
-                          Click="MenuOpenSettings_Click" />
-                <MenuItem x:Name="MenuStartWithWindows"
-                          Header="Windows ile Başlat"
-                          IsCheckable="True"
-                          Style="{StaticResource DarkMenuItemStyle}"
-                          Click="MenuStartWithWindows_Click" />
-                <MenuItem Header="Konumu Yenile"
-                          Style="{StaticResource DarkMenuItemStyle}"
-                          Click="MenuRefreshPosition_Click" />
-                <Separator Style="{StaticResource DarkSeparatorStyle}" />
-                <MenuItem Header="Çıkış"
-                          Style="{StaticResource DarkMenuItemStyle}"
-                          Click="MenuExit_Click" />
-            </ContextMenu>
-        </Border.ContextMenu>
+        <!-- Outer Base Pill Surface -->
+        <Border x:Name="PillBorder"
+                CornerRadius="16"
+                Background="#CC26282F"
+                BorderBrush="#55FFFFFF"
+                BorderThickness="1"
+                Cursor="IBeam"
+                ClipToBounds="True">
 
-        <Grid Margin="10,0,8,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+            <Border.ContextMenu>
+                <ContextMenu x:Name="BarContextMenu" Style="{StaticResource DarkContextMenuStyle}">
+                    <MenuItem Header="Gemini Mini Ekranını Aç (Alt+G)"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuOpenMiniOverlay_Click" />
+                    <MenuItem x:Name="MenuProviderSubmenu"
+                              Header="Sağlayıcı (AI)"
+                              Style="{StaticResource DarkMenuItemStyle}" />
+                    <MenuItem x:Name="MenuThemeSubmenu"
+                              Header="Tema"
+                              Style="{StaticResource DarkMenuItemStyle}" />
+                    <MenuItem x:Name="MenuPreferAgy"
+                              Header="Enter ile Hızlı Yanıt (agy)"
+                              IsCheckable="True"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuPreferAgy_Click" />
+                    <MenuItem Header="Ayarlar..."
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuOpenSettings_Click" />
+                    <MenuItem x:Name="MenuStartWithWindows"
+                              Header="Windows ile Başlat"
+                              IsCheckable="True"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuStartWithWindows_Click" />
+                    <MenuItem Header="Konumu Yenile"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuRefreshPosition_Click" />
+                    <Separator Style="{StaticResource DarkSeparatorStyle}" />
+                    <MenuItem Header="Çıkış"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuExit_Click" />
+                </ContextMenu>
+            </Border.ContextMenu>
 
-            <!-- Gemini Sparkle Icon -->
-            <Grid x:Name="IconHost"
-                  Grid.Column="0"
-                  Width="16"
-                  Height="16"
-                  Margin="1,0,8,0"
-                  VerticalAlignment="Center"
-                  Cursor="Hand"
-                  ToolTip="Gemini'yi aç (Alt+G)"
-                  MouseLeftButtonDown="IconHost_MouseLeftButtonDown">
-                <Path x:Name="GeminiSparklePath"
-                      Data="M 12,1 C 12.6,6.8 17.2,11.4 23,12 C 17.2,12.6 12.6,17.2 12,23 C 11.4,17.2 6.8,12.6 1,12 C 6.8,11.4 11.4,6.8 12,1 Z"
-                      Stretch="Uniform"
-                      Fill="{StaticResource GeminiSparkleBrush}"
-                      RenderTransformOrigin="0.5,0.5">
-                    <Path.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform x:Name="IconScaleTransform" ScaleX="1" ScaleY="1" />
-                            <RotateTransform x:Name="IconRotateTransform" Angle="0" />
-                        </TransformGroup>
-                    </Path.RenderTransform>
-                </Path>
+            <Grid>
+                <!-- Frosted Glass Top Specular Highlight Rim -->
+                <Border x:Name="TopHighlightRim"
+                        Height="1"
+                        VerticalAlignment="Top"
+                        Margin="14,0,14,0"
+                        Background="#2EFFFFFF"
+                        IsHitTestVisible="False" />
+
+                <!-- Animation #10: Success Shimmer Sweep Layer -->
+                <Border x:Name="SuccessShimmerLayer"
+                        Width="110"
+                        HorizontalAlignment="Left"
+                        Background="{StaticResource SuccessShimmerBrush}"
+                        Opacity="0"
+                        IsHitTestVisible="False">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="ShimmerTranslate" X="-120" />
+                    </Border.RenderTransform>
+                </Border>
+
+                <!-- Main Pill Content -->
+                <Grid Margin="10,0,7,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Animation #3 & #8: Magnetic + Clickable Multi-Provider Logo Switcher -->
+                    <Grid x:Name="IconHost"
+                          Grid.Column="0"
+                          Width="18"
+                          Height="18"
+                          Margin="1,0,8,7"
+                          VerticalAlignment="Bottom"
+                          Cursor="Hand"
+                          ToolTip="Sağlayıcı değiştir (Tıkla veya tekerlek: Gemini / Claude / ChatGPT)"
+                          MouseEnter="IconHost_MouseEnter"
+                          MouseLeave="IconHost_MouseLeave"
+                          MouseWheel="IconHost_MouseWheel"
+                          MouseLeftButtonDown="IconHost_MouseLeftButtonDown">
+                        <Image x:Name="GeminiLogoImage"
+                               Source="pack://application:,,,/Assets/gemini_logo.png"
+                               Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               RenderTransformOrigin="0.5,0.5">
+                            <Image.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="IconScaleTransform" ScaleX="1" ScaleY="1" />
+                                    <RotateTransform x:Name="IconRotateTransform" Angle="0" />
+                                    <TranslateTransform x:Name="IconTranslateTransform" X="0" Y="0" />
+                                </TransformGroup>
+                            </Image.RenderTransform>
+                        </Image>
+                    </Grid>
+
+                    <!-- Input + Wave/Bounce Animated Placeholder + O(1) Typing/Caret/Sparkle FX -->
+                    <Grid Grid.Column="1" VerticalAlignment="Stretch" ClipToBounds="True">
+                        <controls:AnimatedPlaceholderControl x:Name="PlaceholderControl"
+                                                             Margin="2,0,0,0"
+                                                             VerticalAlignment="Stretch" />
+
+                        <TextBox x:Name="PromptTextBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#FFF3F5FA"
+                                 CaretBrush="#FF8AB4F8"
+                                 SelectionBrush="#FF4E7CF7"
+                                 SelectionOpacity="0.45"
+                                 FontFamily="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI"
+                                 FontSize="13.2"
+                                 FontWeight="Normal"
+                                 Padding="0,2,0,2"
+                                 Margin="0"
+                                 TextWrapping="Wrap"
+                                 VerticalContentAlignment="Center"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 VerticalScrollBarVisibility="Hidden"
+                                 AcceptsReturn="False"
+                                 GotKeyboardFocus="PromptTextBox_GotKeyboardFocus"
+                                 LostKeyboardFocus="PromptTextBox_LostKeyboardFocus"
+                                 TextChanged="PromptTextBox_TextChanged"
+                                 PreviewKeyDown="PromptTextBox_PreviewKeyDown" />
+
+                        <Canvas x:Name="TypingFxCanvas"
+                                IsHitTestVisible="False"
+                                ClipToBounds="True" />
+                    </Grid>
+
+                    <!-- Right Action Slot: Overlapping Mic <-> Send Arrow Morph Animation -->
+                    <Grid Grid.Column="2"
+                          Width="22"
+                          Height="22"
+                          VerticalAlignment="Bottom"
+                          Margin="3,0,0,5">
+                        <Border x:Name="MicButton"
+                                Width="22"
+                                Height="22"
+                                CornerRadius="11"
+                                Background="Transparent"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                RenderTransformOrigin="0.5,0.5"
+                                Cursor="Hand"
+                                ToolTip="Sesle sor (Gemini Dikte)"
+                                MouseEnter="ActionButton_MouseEnter"
+                                MouseLeave="ActionButton_MouseLeave"
+                                MouseLeftButtonDown="MicButton_MouseLeftButtonDown">
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="MicScaleTransform" ScaleX="1" ScaleY="1" />
+                                    <RotateTransform x:Name="MicRotateTransform" Angle="0" />
+                                    <TranslateTransform x:Name="MicTranslateTransform" X="0" Y="0" />
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                            <Path x:Name="MicIconPath"
+                                  Width="11"
+                                  Height="12"
+                                  Stretch="Uniform"
+                                  Fill="#FF9EA4B4"
+                                  Data="M 6,1 C 4.6,1 3.5,2.1 3.5,3.5 L 3.5,7.5 C 3.5,8.9 4.6,10 6,10 C 7.4,10 8.5,8.9 8.5,7.5 L 8.5,3.5 C 8.5,2.1 7.4,1 6,1 Z M 2,7.2 L 1,7.2 C 1,9.7 2.9,11.8 5.3,12.1 L 5.3,14 L 6.7,14 L 6.7,12.1 C 9.1,11.8 11,9.7 11,7.2 L 10,7.2 C 10,9.4 8.2,11.1 6,11.1 C 3.8,11.1 2,9.4 2,7.2 Z" />
+                        </Border>
+
+                        <Border x:Name="SendButton"
+                                Width="22"
+                                Height="22"
+                                CornerRadius="11"
+                                Background="Transparent"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                RenderTransformOrigin="0.5,0.5"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                Cursor="Hand"
+                                ToolTip="Gönder (Enter: Hızlı Yanıt • Alt+Enter: Gemini Uygulaması • Shift+Enter: Çok Satırlı)"
+                                MouseEnter="ActionButton_MouseEnter"
+                                MouseLeave="ActionButton_MouseLeave"
+                                MouseLeftButtonDown="SendButton_MouseLeftButtonDown">
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="SendScaleTransform" ScaleX="0.4" ScaleY="0.4" />
+                                    <RotateTransform x:Name="SendRotateTransform" Angle="-20" />
+                                    <TranslateTransform x:Name="SendTranslateTransform" X="-6" Y="0" />
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                            <Path x:Name="SendArrowPath"
+                                  Width="11"
+                                  Height="11"
+                                  Stretch="Uniform"
+                                  Fill="#FF8AB4F8"
+                                  Data="M 2,11 L 10,11 L 6.5,7.5 L 7.6,6.4 L 13,11.8 L 7.6,17.2 L 6.5,16.1 L 10,12.6 L 2,12.6 Z" />
+                        </Border>
+                    </Grid>
+                </Grid>
             </Grid>
+        </Border>
 
-            <!-- Input + Animated Placeholder + Typing/Deleting Character FX -->
-            <Grid Grid.Column="1" VerticalAlignment="Stretch" ClipToBounds="True">
-                <controls:AnimatedPlaceholderControl x:Name="PlaceholderControl"
-                                                     Margin="2,0,0,0"
-                                                     VerticalAlignment="Stretch" />
-
-                <TextBox x:Name="PromptTextBox"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         Foreground="#FFF3F3F3"
-                         CaretBrush="#FF8AB4F8"
-                         SelectionBrush="#FF4E7CF7"
-                         SelectionOpacity="0.45"
-                         FontFamily="Segoe UI Variable Text, Segoe UI"
-                         FontSize="13"
-                         Padding="0"
-                         Margin="0"
-                         VerticalContentAlignment="Center"
-                         HorizontalScrollBarVisibility="Hidden"
-                         VerticalScrollBarVisibility="Disabled"
-                         AcceptsReturn="False"
-                         GotKeyboardFocus="PromptTextBox_GotKeyboardFocus"
-                         LostKeyboardFocus="PromptTextBox_LostKeyboardFocus"
-                         TextChanged="PromptTextBox_TextChanged"
-                         PreviewKeyDown="PromptTextBox_PreviewKeyDown" />
-
-                <Canvas x:Name="TypingFxCanvas"
-                        IsHitTestVisible="False"
-                        ClipToBounds="True" />
-            </Grid>
-
-            <!-- Compact Send Button (visible when typing) -->
-            <Border x:Name="SendButton"
-                    Grid.Column="2"
-                    Width="22"
-                    Height="22"
-                    CornerRadius="11"
-                    Margin="4,0,0,0"
-                    Background="Transparent"
-                    VerticalAlignment="Center"
-                    Cursor="Hand"
-                    Visibility="Collapsed"
-                    ToolTip="Gönder (Enter: Yeni sohbet • Ctrl+Enter: Mevcut sohbet)"
-                    MouseEnter="SendButton_MouseEnter"
-                    MouseLeave="SendButton_MouseLeave"
-                    MouseLeftButtonDown="SendButton_MouseLeftButtonDown">
-                <Path x:Name="SendArrowPath"
-                      Width="11"
-                      Height="11"
-                      Stretch="Uniform"
-                      Fill="#FF8AB4F8"
-                      Data="M 2,11 L 10,11 L 6.5,7.5 L 7.6,6.4 L 13,11.8 L 7.6,17.2 L 6.5,16.1 L 10,12.6 L 2,12.6 Z" />
-            </Border>
-        </Grid>
-    </Border>
+        <!-- Animation #1 & #4: Aurora 4-Color Animated Border Overlay + Typing Pulse -->
+        <Border x:Name="AuroraBorderOverlay"
+                CornerRadius="16"
+                BorderThickness="1.35"
+                Background="Transparent"
+                Opacity="0"
+                IsHitTestVisible="False">
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <LinearGradientBrush.RelativeTransform>
+                        <RotateTransform x:Name="AuroraBrushRotate" CenterX="0.5" CenterY="0.5" Angle="0" />
+                    </LinearGradientBrush.RelativeTransform>
+                    <GradientStop x:Name="AuroraStop0" Color="#FFEA4335" Offset="0.0" />
+                    <GradientStop x:Name="AuroraStop1" Color="#FFFBBC05" Offset="0.33" />
+                    <GradientStop x:Name="AuroraStop2" Color="#FF34A853" Offset="0.66" />
+                    <GradientStop x:Name="AuroraStop3" Color="#FF4285F4" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+        </Border>
+    </Grid>
 </Window>

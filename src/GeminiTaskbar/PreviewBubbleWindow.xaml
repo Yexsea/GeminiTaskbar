@@ -1,0 +1,181 @@
+<Window x:Class="GeminiTaskbar.PreviewBubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GeminiTaskbar Preview Bubble"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        SizeToContent="WidthAndHeight"
+        MaxWidth="420"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale">
+
+    <Window.Resources>
+        <Style x:Key="ActionPillButtonStyle" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="#24FFFFFF" />
+            <Setter Property="Foreground" Value="#FFE8EDF8" />
+            <Setter Property="BorderBrush" Value="#38FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="11.2" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="9,3.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Pill"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#3A7AA2F7" />
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="#907AA2F7" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#557AA2F7" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryActionPillButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ActionPillButtonStyle}">
+            <Setter Property="Background" Value="#2D7AA2F7" />
+            <Setter Property="BorderBrush" Value="#667AA2F7" />
+            <Setter Property="Foreground" Value="#FFEAF1FF" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="8">
+        <Border x:Name="CardBorder"
+                CornerRadius="11"
+                Background="#EB20222A"
+                BorderBrush="#45FFFFFF"
+                BorderThickness="1"
+                Opacity="0"
+                RenderTransformOrigin="0.5,1">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="CardTranslate" Y="6" />
+            </Border.RenderTransform>
+            <Border.CacheMode>
+                <BitmapCache EnableClearType="False" SnapsToDevicePixels="False" />
+            </Border.CacheMode>
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="10"
+                                  ShadowDepth="2"
+                                  Opacity="0.40"
+                                  Color="#FF000000" />
+            </Border.Effect>
+
+            <Grid>
+                <!-- Math & Unit Conversion View -->
+                <Border x:Name="ValuePanel"
+                        Background="Transparent"
+                        CornerRadius="10"
+                        Padding="12,8"
+                        Cursor="Hand"
+                        Visibility="Collapsed"
+                        MouseEnter="ValuePanel_MouseEnter"
+                        MouseLeave="ValuePanel_MouseLeave"
+                        MouseLeftButtonDown="ValuePanel_MouseLeftButtonDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Width="24"
+                                Height="24"
+                                CornerRadius="7"
+                                Background="#207AA2F7"
+                                Margin="0,0,9,0"
+                                VerticalAlignment="Center">
+                            <Path x:Name="ValueIconPath"
+                                  Width="12"
+                                  Height="12"
+                                  Stretch="Uniform"
+                                  Fill="#FF8AB4F8"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Data="M 4,2 L 12,2 C 13.1,2 14,2.9 14,4 L 14,12 C 14,13.1 13.1,14 12,14 L 4,14 C 2.9,14 2,13.1 2,12 L 2,4 C 2,2.9 2.9,2 4,2 Z M 4,4 L 4,6 L 12,6 L 12,4 Z M 4,8 L 6,8 L 6,10 L 4,10 Z M 7,8 L 9,8 L 9,10 L 7,10 Z M 10,8 L 12,8 L 12,12 L 10,12 Z M 4,11 L 6,11 L 6,12 L 4,12 Z M 7,11 L 9,11 L 9,12 L 7,12 Z" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="PrimaryResultText"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="15.5"
+                                       FontWeight="Bold"
+                                       Foreground="#FFF5F7FC"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="SecondaryHintText"
+                                       Margin="0,1,0,0"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="10.8"
+                                       Foreground="#A6B4C0D6"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- URL Quick Actions View -->
+                <StackPanel x:Name="UrlPanel"
+                            Margin="11,8"
+                            Visibility="Collapsed">
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Path Grid.Column="0"
+                              Width="13"
+                              Height="13"
+                              Stretch="Uniform"
+                              Fill="#FF8AB4F8"
+                              Margin="0,0,7,0"
+                              VerticalAlignment="Center"
+                              Data="M 3.9,12 C 3.9,10.29 5.29,8.9 7,8.9 L 11,8.9 L 11,7 L 7,7 C 4.24,7 2,9.24 2,12 C 2,14.76 4.24,17 7,17 L 11,17 L 11,15.1 L 7,15.1 C 5.29,15.1 3.9,13.71 3.9,12 Z M 8,13 L 16,13 L 16,11 L 8,11 Z M 17,7 L 13,7 L 13,8.9 L 17,8.9 C 18.71,8.9 20.1,10.29 20.1,12 C 20.1,13.71 18.71,15.1 17,15.1 L 13,15.1 L 13,17 L 17,17 C 19.76,17 22,14.76 22,12 C 22,9.24 19.76,7 17,7 Z" />
+
+                        <TextBlock x:Name="UrlDomainText"
+                                   Grid.Column="1"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FFE8EDF8"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="SummarizeButton"
+                                Content="Bu sayfayı özetle"
+                                Style="{StaticResource PrimaryActionPillButtonStyle}"
+                                Margin="0,0,6,0"
+                                Click="SummarizeButton_Click" />
+                        <Button x:Name="TranslateButton"
+                                Content="Türkçeye çevir"
+                                Style="{StaticResource ActionPillButtonStyle}"
+                                Click="TranslateButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

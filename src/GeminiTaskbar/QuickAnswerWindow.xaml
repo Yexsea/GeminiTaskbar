@@ -1,0 +1,518 @@
+<Window x:Class="GeminiTaskbar.QuickAnswerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Hızlı Yanıt"
+        Width="460"
+        MaxHeight="480"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        UseLayoutRounding="False"
+        SnapsToDevicePixels="False"
+        TextOptions.TextRenderingMode="Grayscale"
+        TextOptions.TextFormattingMode="Ideal"
+        PreviewKeyDown="OnWindowPreviewKeyDown">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="CardSurfaceBrush" Color="#F41E2028" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#44FFFFFF" />
+        <SolidColorBrush x:Key="DividerBrush" Color="#1FFFFFFF" />
+        <SolidColorBrush x:Key="PromptChipBrush" Color="#FF2A2D38" />
+        <SolidColorBrush x:Key="PromptChipBorderBrush" Color="#24FFFFFF" />
+        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#FFF2F4F8" />
+        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#FFB7BFCE" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#FF8891A3" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#FF8AB4F8" />
+
+        <Style x:Key="SlimScrollBarThumbStyle" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="ThumbBorder"
+                                Background="#42FFFFFF"
+                                CornerRadius="3"
+                                Margin="1,2" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#6EFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#90FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Width" Value="7" />
+            <Setter Property="MinWidth" Value="7" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track"
+                               IsDirectionReversed="True"
+                               Focusable="False">
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource SlimScrollBarThumbStyle}" />
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HeaderActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="BorderBrush" Value="#24FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#FFD6DCE8" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#28FFFFFF" />
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#3EFFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#38FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HeaderIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="#FFC2CAD9" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="IconBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="IconBorder" Property="Background" Value="#22FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="IconBorder" Property="Background" Value="#32FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HeaderCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource HeaderIconButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CloseBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#48FF5B5B" />
+                                <Setter Property="Foreground" Value="#FFFFE5E5" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#66FF5B5B" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FooterPillButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#22FFFFFF" />
+            <Setter Property="BorderBrush" Value="#30FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#FFF0F3F8" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="PillBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#32FFFFFF" />
+                                <Setter TargetName="PillBorder" Property="BorderBrush" Value="#48FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#42FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FooterStopButtonStyle" TargetType="Button" BasedOn="{StaticResource FooterPillButtonStyle}">
+            <Setter Property="Background" Value="#2BFF6B6B" />
+            <Setter Property="BorderBrush" Value="#5CFF6B6B" />
+            <Setter Property="Foreground" Value="#FFFFC9C9" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="StopBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="StopBorder" Property="Background" Value="#42FF6B6B" />
+                                <Setter TargetName="StopBorder" Property="BorderBrush" Value="#80FF6B6B" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="StopBorder" Property="Background" Value="#58FF6B6B" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BorderlessTextBoxStyle" TargetType="TextBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="0"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Storyboard x:Key="LoadingDotsStoryboard" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="Dot1"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0.3" To="1.0"
+                             Duration="0:0:0.45"
+                             AutoReverse="True"
+                             BeginTime="0:0:0.0" />
+            <DoubleAnimation Storyboard.TargetName="Dot2"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0.3" To="1.0"
+                             Duration="0:0:0.45"
+                             AutoReverse="True"
+                             BeginTime="0:0:0.15" />
+            <DoubleAnimation Storyboard.TargetName="Dot3"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0.3" To="1.0"
+                             Duration="0:0:0.45"
+                             AutoReverse="True"
+                             BeginTime="0:0:0.30" />
+        </Storyboard>
+    </Window.Resources>
+
+    <Grid Margin="8,10,8,4">
+        <Border x:Name="RootCard"
+                Background="{StaticResource CardSurfaceBrush}"
+                BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Opacity="0">
+            <Border.CacheMode>
+                <BitmapCache EnableClearType="False" SnapsToDevicePixels="False" />
+            </Border.CacheMode>
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="CardSlideTransform" Y="0" />
+            </Border.RenderTransform>
+            <Border.Effect>
+                <DropShadowEffect Color="#000000"
+                                  BlurRadius="10"
+                                  ShadowDepth="2"
+                                  Direction="270"
+                                  Opacity="0.40" />
+            </Border.Effect>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Header -->
+                <Grid Grid.Row="0" Margin="14,10,10,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Image x:Name="ProviderLogoImage"
+                               Source="pack://application:,,,/Assets/gemini_logo.png"
+                               Width="16"
+                               Height="16"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Margin="0,0,8,0"
+                               VerticalAlignment="Center" />
+                        <TextBlock x:Name="HeaderTitleText"
+                                   Text="Gemini"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource PrimaryTextBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border Background="#248AB4F8"
+                                BorderBrush="#408AB4F8"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="7,1.5"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="ModelBadgeText"
+                                       Text="Hydrogen"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="10.5"
+                                       FontWeight="Medium"
+                                       Foreground="#FFB4D0FF" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button x:Name="OpenInGeminiButton"
+                                Style="{StaticResource HeaderActionButtonStyle}"
+                                Content="Gemini'de Aç"
+                                ToolTip="Bu soruyu Gemini uygulamasında aç"
+                                Margin="0,0,4,0"
+                                Click="OnOpenInGeminiClick" />
+                        <Button x:Name="NewChatButton"
+                                Style="{StaticResource HeaderIconButtonStyle}"
+                                ToolTip="Yeni Sohbet (Sohbeti sıfırla)"
+                                Margin="0,0,2,0"
+                                Click="OnNewChatClick">
+                            <Path Data="M 6,1 L 6,11 M 1,6 L 11,6"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Width="12"
+                                  Height="12"
+                                  Stretch="Uniform" />
+                        </Button>
+                        <Button x:Name="CloseButton"
+                                Style="{StaticResource HeaderCloseButtonStyle}"
+                                Content="✕"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                ToolTip="Kapat (Esc)"
+                                Click="OnCloseClick" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Top divider -->
+                <Border Grid.Row="1"
+                        Height="1"
+                        Background="{StaticResource DividerBrush}"
+                        Margin="14,0" />
+
+                <!-- User prompt chip -->
+                <Border x:Name="PromptChipBorder"
+                        Grid.Row="2"
+                        Margin="14,10,14,4"
+                        Padding="10,6"
+                        Background="{StaticResource PromptChipBrush}"
+                        BorderBrush="{StaticResource PromptChipBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                    <TextBlock x:Name="PromptChipText"
+                               Foreground="#FFDCE2EE"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               MaxHeight="64"
+                               TextTrimming="CharacterEllipsis" />
+                </Border>
+
+                <!-- Scrollable response body -->
+                <ScrollViewer x:Name="ResponseScrollViewer"
+                              Grid.Row="3"
+                              Margin="14,4,6,8"
+                              Padding="0,0,8,0"
+                              MinHeight="54"
+                              MaxHeight="300"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBox x:Name="ResponseTextBox"
+                                 Style="{StaticResource BorderlessTextBoxStyle}"
+                                 TextWrapping="Wrap"
+                                 IsReadOnly="True"
+                                 IsReadOnlyCaretVisible="False"
+                                 AcceptsReturn="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="0,4"
+                                 Foreground="{StaticResource PrimaryTextBrush}"
+                                 SelectionBrush="#668AB4F8"
+                                 FontFamily="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI"
+                                 FontSize="13.5"
+                                 TextBlock.LineHeight="20"
+                                 TextBlock.LineStackingStrategy="BlockLineHeight" />
+
+                        <StackPanel x:Name="LoadingPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    Margin="1,8,0,6"
+                                    Visibility="Collapsed">
+                            <Ellipse x:Name="Dot1"
+                                     Width="6"
+                                     Height="6"
+                                     Fill="{StaticResource AccentBrush}"
+                                     Opacity="0.35"
+                                     Margin="0,0,4,0" />
+                            <Ellipse x:Name="Dot2"
+                                     Width="6"
+                                     Height="6"
+                                     Fill="{StaticResource AccentBrush}"
+                                     Opacity="0.35"
+                                     Margin="0,0,4,0" />
+                            <Ellipse x:Name="Dot3"
+                                     Width="6"
+                                     Height="6"
+                                     Fill="{StaticResource AccentBrush}"
+                                     Opacity="0.35"
+                                     Margin="0,0,8,0" />
+                            <TextBlock Text="Yanıt hazırlanıyor..."
+                                       Foreground="{StaticResource SecondaryTextBrush}"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="12.5"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Border x:Name="ErrorBanner"
+                                Background="#33FF5C5C"
+                                BorderBrush="#66FF6B6B"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,7"
+                                Margin="0,6,0,2"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="ErrorText"
+                                       Foreground="#FFFFB8B8"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bottom divider -->
+                <Border Grid.Row="4"
+                        Height="1"
+                        Background="{StaticResource DividerBrush}"
+                        Margin="14,0" />
+
+                <!-- Compact Footer: Hint + Stop + Copy (follow-up is typed directly in the taskbar bar!) -->
+                <Grid Grid.Row="5" Margin="14,8,12,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="Devam sorusu için görev çubuğundan yazın"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11.5"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                        <Button x:Name="StopButton"
+                                Style="{StaticResource FooterStopButtonStyle}"
+                                Content="Durdur"
+                                Margin="0,0,6,0"
+                                Visibility="Collapsed"
+                                Click="OnStopClick" />
+                        <Button x:Name="CopyButton"
+                                Style="{StaticResource FooterPillButtonStyle}"
+                                Content="Kopyala"
+                                MinWidth="74"
+                                Click="OnCopyClick" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
