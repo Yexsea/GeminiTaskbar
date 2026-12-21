@@ -175,6 +175,13 @@ public sealed class DynamicPlaceholderService
         return AppContextCategory.General;
     }
 
+    private static readonly HashSet<string> ProviderLeadPhrases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Gemini'ye sor...",
+        "Claude'a sor...",
+        "ChatGPT'ye sor..."
+    };
+
     public static IReadOnlyList<string> BuildContextualPlaceholders(
         IReadOnlyList<string>? userPlaceholders,
         DateTime localNow,
@@ -184,8 +191,9 @@ public sealed class DynamicPlaceholderService
     {
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? normalizedLead = string.IsNullOrWhiteSpace(providerLeadPhrase) ? null : providerLeadPhrase.Trim();
 
-        void AddRangeUnique(IEnumerable<string>? items)
+        void AddRangeUnique(IEnumerable<string>? items, bool filterOtherProviders = false)
         {
             if (items is null) return;
 
@@ -193,6 +201,14 @@ public sealed class DynamicPlaceholderService
             {
                 if (string.IsNullOrWhiteSpace(raw)) continue;
                 var trimmed = raw.Trim();
+                if (filterOtherProviders &&
+                    normalizedLead is not null &&
+                    ProviderLeadPhrases.Contains(trimmed) &&
+                    !string.Equals(trimmed, normalizedLead, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 if (seen.Add(trimmed))
                 {
                     result.Add(trimmed);
@@ -200,12 +216,12 @@ public sealed class DynamicPlaceholderService
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(providerLeadPhrase))
+        if (normalizedLead is not null)
         {
-            AddRangeUnique([providerLeadPhrase]);
+            AddRangeUnique([normalizedLead]);
         }
 
-        AddRangeUnique(userPlaceholders);
+        AddRangeUnique(userPlaceholders, filterOtherProviders: true);
 
         if (!enableDynamic)
         {

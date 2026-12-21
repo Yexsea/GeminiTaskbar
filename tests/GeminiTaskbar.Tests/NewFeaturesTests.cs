@@ -116,6 +116,27 @@ public sealed class NewFeaturesTests
     }
 
     [Theory]
+    [InlineData("Claude'a sor...", "Gemini'ye sor...")]
+    [InlineData("ChatGPT'ye sor...", "Gemini'ye sor...")]
+    [InlineData("Gemini'ye sor...", "Claude'a sor...")]
+    public void DynamicPlaceholderService_BuildContextualPlaceholders_ExcludesOtherProviderLeadPhrases(
+        string activeLead,
+        string excludedOtherLead)
+    {
+        var userPlaceholders = new List<string> { "Gemini'ye sor...", "Claude'a sor...", "Aklındaki ne?" };
+        var result = DynamicPlaceholderService.BuildContextualPlaceholders(
+            userPlaceholders,
+            new DateTime(2026, 6, 15, 14, 0, 0),
+            activeProcessName: "code",
+            enableDynamic: true,
+            providerLeadPhrase: activeLead);
+
+        Assert.Equal(activeLead, result[0]);
+        Assert.DoesNotContain(excludedOtherLead, result);
+        Assert.Contains("Aklındaki ne?", result);
+    }
+
+    [Theory]
     [InlineData(9, "Günü planlayalım")]
     [InlineData(14, "Karşılaştırma yap")]
     [InlineData(19, "Günü toparla...")]
