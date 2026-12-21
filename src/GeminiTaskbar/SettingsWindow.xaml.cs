@@ -47,9 +47,22 @@ public partial class SettingsWindow : System.Windows.Window
         "o4-mini"
     ];
 
-    private static readonly SolidColorBrush StatusReadyBrush = CreateFrozenBrush(0x7E, 0xE7, 0x87);
-    private static readonly SolidColorBrush StatusMissingBrush = CreateFrozenBrush(0xF0, 0xB8, 0x62);
-    private static readonly SolidColorBrush StatusCheckingBrush = CreateFrozenBrush(0xA6, 0xAB, 0xB8);
+    private static readonly SolidColorBrush DarkStatusReadyBrush = CreateFrozenBrush(0x7E, 0xE7, 0x87);
+    private static readonly SolidColorBrush DarkStatusMissingBrush = CreateFrozenBrush(0xF0, 0xB8, 0x62);
+    private static readonly SolidColorBrush DarkStatusCheckingBrush = CreateFrozenBrush(0xA6, 0xAB, 0xB8);
+
+    private static readonly SolidColorBrush LightStatusReadyBrush = CreateFrozenBrush(0x13, 0x73, 0x33);
+    private static readonly SolidColorBrush LightStatusMissingBrush = CreateFrozenBrush(0xB4, 0x53, 0x09);
+    private static readonly SolidColorBrush LightStatusCheckingBrush = CreateFrozenBrush(0x5A, 0x65, 0x77);
+
+    private SolidColorBrush _statusReadyBrush = DarkStatusReadyBrush;
+    private SolidColorBrush _statusMissingBrush = DarkStatusMissingBrush;
+    private SolidColorBrush _statusCheckingBrush = DarkStatusCheckingBrush;
+
+    private bool? _agyStatus;
+    private bool? _claudeStatus;
+    private bool? _chatGptStatus;
+    private bool _suppressThemePreview;
 
     private int _statusRefreshVersion;
 
@@ -78,15 +91,216 @@ public partial class SettingsWindow : System.Windows.Window
         ResultSettings = currentSettings?.Clone() ?? new AppSettings();
         ResultSettings.Normalize();
         PopulateFields(ResultSettings);
+        ApplyWindowTheme(ResultSettings.ThemeName);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        TryEnableDarkTitleBar();
+        ApplyWindowTheme(ThemeComboBox.SelectedValue as string ?? ResultSettings.ThemeName);
     }
 
-    private void TryEnableDarkTitleBar()
+    private void ThemeComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_suppressThemePreview)
+        {
+            return;
+        }
+
+        if (ThemeComboBox.SelectedValue is string selectedTheme)
+        {
+            ApplyWindowTheme(selectedTheme);
+        }
+    }
+
+    private void ApplyWindowTheme(string? themeName)
+    {
+        var palette = ThemeService.Resolve(themeName ?? "GeminiGlass");
+        bool isDark = palette.IsDark;
+        string key = palette.Name.ToLowerInvariant();
+
+        if (isDark)
+        {
+            if (key == "oledblack")
+            {
+                SetResourceBrush("SurfaceBrush", 0x0A, 0x0A, 0x0C);
+                SetResourceBrush("CardBrush", 0x13, 0x13, 0x17);
+                SetResourceBrush("CardBorderBrush", 0x26, 0x26, 0x2E);
+                SetResourceBrush("InputBackgroundBrush", 0x06, 0x06, 0x08);
+                SetResourceBrush("InputBorderBrush", 0x2E, 0x2E, 0x38);
+                SetResourceBrush("InputHoverBorderBrush", 0x46, 0x46, 0x55);
+                SetResourceBrush("PopupBackgroundBrush", 0x11, 0x11, 0x15);
+                SetResourceBrush("PopupBorderBrush", 0x30, 0x30, 0x3B);
+                SetResourceBrush("SecondaryButtonBrush", 0x1C, 0x1C, 0x22);
+                SetResourceBrush("SecondaryButtonHoverBrush", 0x27, 0x27, 0x30);
+                SetResourceBrush("SecondaryButtonPressedBrush", 0x15, 0x15, 0x1A);
+                SetResourceBrush("SecondaryButtonBorderBrush", 0x32, 0x32, 0x3E);
+                SetResourceBrush("DividerBrush", 0x22, 0x22, 0x2A);
+                SetResourceBrush("ArrowHoverBrush", 0x1D, 0x1D, 0x24);
+                SetResourceBrush("ArrowPressedBrush", 0x26, 0x26, 0x30);
+                SetResourceBrush("ItemHoverBrush", 0x24, 0x24, 0x2E);
+                SetResourceBrush("CheckBorderBrush", 0x48, 0x48, 0x58);
+                SetResourceBrush("CheckHoverBorderBrush", 0x70, 0x70, 0x85);
+                SetResourceBrush("ScrollThumbBrush", 0x38, 0x38, 0x44);
+                SetResourceBrush("ScrollThumbHoverBrush", 0x52, 0x52, 0x62);
+                SetResourceBrush("KbdBackgroundBrush", 0x08, 0x08, 0x0A);
+                SetResourceBrush("KbdBorderBrush", 0x2C, 0x2C, 0x36);
+            }
+            else if (key == "neonpurple")
+            {
+                SetResourceBrush("SurfaceBrush", 0x17, 0x11, 0x26);
+                SetResourceBrush("CardBrush", 0x22, 0x18, 0x36);
+                SetResourceBrush("CardBorderBrush", 0x43, 0x2E, 0x6B);
+                SetResourceBrush("InputBackgroundBrush", 0x13, 0x0E, 0x20);
+                SetResourceBrush("InputBorderBrush", 0x4E, 0x36, 0x7A);
+                SetResourceBrush("InputHoverBorderBrush", 0x74, 0x50, 0xB2);
+                SetResourceBrush("PopupBackgroundBrush", 0x1D, 0x15, 0x30);
+                SetResourceBrush("PopupBorderBrush", 0x5C, 0x3C, 0x94);
+                SetResourceBrush("SecondaryButtonBrush", 0x2E, 0x21, 0x47);
+                SetResourceBrush("SecondaryButtonHoverBrush", 0x3B, 0x2B, 0x5A);
+                SetResourceBrush("SecondaryButtonPressedBrush", 0x25, 0x1A, 0x3A);
+                SetResourceBrush("SecondaryButtonBorderBrush", 0x52, 0x38, 0x82);
+                SetResourceBrush("DividerBrush", 0x38, 0x27, 0x58);
+                SetResourceBrush("ArrowHoverBrush", 0x2B, 0x1E, 0x42);
+                SetResourceBrush("ArrowPressedBrush", 0x35, 0x26, 0x52);
+                SetResourceBrush("ItemHoverBrush", 0x34, 0x25, 0x50);
+                SetResourceBrush("CheckBorderBrush", 0x66, 0x48, 0x99);
+                SetResourceBrush("CheckHoverBorderBrush", 0x92, 0x69, 0xD6);
+                SetResourceBrush("ScrollThumbBrush", 0x4F, 0x38, 0x78);
+                SetResourceBrush("ScrollThumbHoverBrush", 0x6B, 0x4B, 0xA2);
+                SetResourceBrush("KbdBackgroundBrush", 0x13, 0x0E, 0x20);
+                SetResourceBrush("KbdBorderBrush", 0x50, 0x38, 0x7C);
+            }
+            else
+            {
+                SetResourceBrush("SurfaceBrush", 0x1C, 0x1D, 0x22);
+                SetResourceBrush("CardBrush", 0x26, 0x28, 0x30);
+                SetResourceBrush("CardBorderBrush", 0x38, 0x3B, 0x47);
+                SetResourceBrush("InputBackgroundBrush", 0x1A, 0x1B, 0x20);
+                SetResourceBrush("InputBorderBrush", 0x40, 0x44, 0x52);
+                SetResourceBrush("InputHoverBorderBrush", 0x58, 0x5D, 0x70);
+                SetResourceBrush("PopupBackgroundBrush", 0x23, 0x25, 0x2D);
+                SetResourceBrush("PopupBorderBrush", 0x43, 0x47, 0x56);
+                SetResourceBrush("SecondaryButtonBrush", 0x31, 0x34, 0x3E);
+                SetResourceBrush("SecondaryButtonHoverBrush", 0x3D, 0x41, 0x4E);
+                SetResourceBrush("SecondaryButtonPressedBrush", 0x2A, 0x2C, 0x35);
+                SetResourceBrush("SecondaryButtonBorderBrush", 0x45, 0x49, 0x57);
+                SetResourceBrush("DividerBrush", 0x34, 0x37, 0x42);
+                SetResourceBrush("ArrowHoverBrush", 0x2C, 0x2F, 0x3A);
+                SetResourceBrush("ArrowPressedBrush", 0x32, 0x36, 0x44);
+                SetResourceBrush("ItemHoverBrush", 0x34, 0x38, 0x45);
+                SetResourceBrush("CheckBorderBrush", 0x5A, 0x5F, 0x70);
+                SetResourceBrush("CheckHoverBorderBrush", 0x83, 0x89, 0x9D);
+                SetResourceBrush("ScrollThumbBrush", 0x4D, 0x51, 0x61);
+                SetResourceBrush("ScrollThumbHoverBrush", 0x66, 0x6B, 0x7F);
+                SetResourceBrush("KbdBackgroundBrush", 0x1A, 0x1B, 0x20);
+                SetResourceBrush("KbdBorderBrush", 0x40, 0x44, 0x52);
+            }
+
+            SetResourceBrush("PrimaryTextBrush", 0xF3, 0xF4, 0xF8);
+            SetResourceBrush("MutedTextBrush", key == "neonpurple" ? (byte)0xC2 : (byte)0xA6, key == "neonpurple" ? (byte)0xB2 : (byte)0xAB, key == "neonpurple" ? (byte)0xE5 : (byte)0xB8);
+            SetResourceBrush("ErrorTextBrush", 0xFF, 0x7B, 0x7B);
+            SetResourceBrush("ItemSelectedTextBrush", 0xFF, 0xFF, 0xFF);
+
+            if (key == "neonpurple")
+            {
+                SetAccentBrushes(System.Windows.Media.Color.FromRgb(0x93, 0x33, 0xEA), isDark: true);
+            }
+            else if (key == "systemaccent")
+            {
+                SetAccentBrushes(ThemeService.ReadWindowsAccentColor(), isDark: true);
+            }
+            else
+            {
+                SetAccentBrushes(System.Windows.Media.Color.FromRgb(0x4E, 0x7C, 0xF7), isDark: true);
+            }
+
+            _statusReadyBrush = DarkStatusReadyBrush;
+            _statusMissingBrush = DarkStatusMissingBrush;
+            _statusCheckingBrush = DarkStatusCheckingBrush;
+        }
+        else
+        {
+            SetResourceBrush("SurfaceBrush", 0xF3, 0xF6, 0xFA);
+            SetResourceBrush("CardBrush", 0xFF, 0xFF, 0xFF);
+            SetResourceBrush("CardBorderBrush", 0xD8, 0xE0, 0xEA);
+            SetResourceBrush("InputBackgroundBrush", 0xF8, 0xFA, 0xFC);
+            SetResourceBrush("InputBorderBrush", 0xCB, 0xD5, 0xE1);
+            SetResourceBrush("InputHoverBorderBrush", 0x94, 0xA3, 0xB8);
+            SetResourceBrush("PopupBackgroundBrush", 0xFF, 0xFF, 0xFF);
+            SetResourceBrush("PopupBorderBrush", 0xCB, 0xD5, 0xE1);
+            SetResourceBrush("SecondaryButtonBrush", 0xEC, 0xF0, 0xF5);
+            SetResourceBrush("SecondaryButtonHoverBrush", 0xDF, 0xE6, 0xEE);
+            SetResourceBrush("SecondaryButtonPressedBrush", 0xD1, 0xDA, 0xE5);
+            SetResourceBrush("SecondaryButtonBorderBrush", 0xC6, 0xD0, 0xDD);
+            SetResourceBrush("DividerBrush", 0xE2, 0xE8, 0xF0);
+            SetResourceBrush("ArrowHoverBrush", 0xE8, 0xEE, 0xF5);
+            SetResourceBrush("ArrowPressedBrush", 0xDC, 0xE4, 0xEE);
+            SetResourceBrush("ItemHoverBrush", 0xEE, 0xF2, 0xF7);
+            SetResourceBrush("CheckBorderBrush", 0x94, 0xA3, 0xB8);
+            SetResourceBrush("CheckHoverBorderBrush", 0x64, 0x74, 0x8B);
+            SetResourceBrush("ScrollThumbBrush", 0xC2, 0xCC, 0xD8);
+            SetResourceBrush("ScrollThumbHoverBrush", 0x98, 0xA6, 0xB8);
+            SetResourceBrush("KbdBackgroundBrush", 0xF1, 0xF5, 0xF9);
+            SetResourceBrush("KbdBorderBrush", 0xCB, 0xD5, 0xE1);
+            SetResourceBrush("PrimaryTextBrush", 0x14, 0x19, 0x23);
+            SetResourceBrush("MutedTextBrush", 0x4A, 0x55, 0x68);
+            SetResourceBrush("ErrorTextBrush", 0xB9, 0x1C, 0x1C);
+            SetResourceBrush("ItemSelectedTextBrush", 0x0F, 0x17, 0x2A);
+
+            var lightAccent = key == "systemaccent"
+                ? ThemeService.ReadWindowsAccentColor()
+                : System.Windows.Media.Color.FromRgb(0x25, 0x63, 0xEB);
+            SetAccentBrushes(lightAccent, isDark: false);
+
+            _statusReadyBrush = LightStatusReadyBrush;
+            _statusMissingBrush = LightStatusMissingBrush;
+            _statusCheckingBrush = LightStatusCheckingBrush;
+        }
+
+        SetStatusBadge(AgyStatusText, _agyStatus);
+        SetStatusBadge(ClaudeStatusText, _claudeStatus);
+        SetStatusBadge(ChatGptStatusText, _chatGptStatus);
+        TryApplyTitleBarTheme(isDark);
+    }
+
+    private void SetAccentBrushes(System.Windows.Media.Color accent, bool isDark)
+    {
+        var hover = System.Windows.Media.Color.FromRgb(
+            MixChannel(accent.R, isDark ? (byte)0xFF : (byte)0x00, isDark ? 0.18 : 0.10),
+            MixChannel(accent.G, isDark ? (byte)0xFF : (byte)0x00, isDark ? 0.18 : 0.10),
+            MixChannel(accent.B, isDark ? (byte)0xFF : (byte)0x00, isDark ? 0.18 : 0.10));
+        var pressed = System.Windows.Media.Color.FromRgb(
+            MixChannel(accent.R, 0x00, 0.18),
+            MixChannel(accent.G, 0x00, 0.18),
+            MixChannel(accent.B, 0x00, 0.18));
+        var soft = System.Windows.Media.Color.FromArgb(isDark ? (byte)0x38 : (byte)0x26, accent.R, accent.G, accent.B);
+        var selectedHover = System.Windows.Media.Color.FromArgb(isDark ? (byte)0x55 : (byte)0x3B, accent.R, accent.G, accent.B);
+
+        SetResourceBrush("AccentBrush", accent);
+        SetResourceBrush("AccentHoverBrush", hover);
+        SetResourceBrush("AccentPressedBrush", pressed);
+        SetResourceBrush("AccentSoftBrush", soft);
+        SetResourceBrush("ItemSelectedHoverBrush", selectedHover);
+    }
+
+    private void SetResourceBrush(string key, byte r, byte g, byte b) =>
+        SetResourceBrush(key, System.Windows.Media.Color.FromRgb(r, g, b));
+
+    private void SetResourceBrush(string key, System.Windows.Media.Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        Resources[key] = brush;
+    }
+
+    private static byte MixChannel(byte baseChannel, byte targetChannel, double ratio)
+    {
+        double value = baseChannel + ((targetChannel - baseChannel) * ratio);
+        return (byte)Math.Clamp(Math.Round(value), 0, 255);
+    }
+
+    private void TryApplyTitleBarTheme(bool isDark)
     {
         try
         {
@@ -96,7 +310,7 @@ public partial class SettingsWindow : System.Windows.Window
                 return;
             }
 
-            int useDark = 1;
+            int useDark = isDark ? 1 : 0;
             if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int)) != 0)
             {
                 DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref useDark, sizeof(int));
@@ -110,10 +324,18 @@ public partial class SettingsWindow : System.Windows.Window
 
     private void PopulateFields(AppSettings settings)
     {
-        ThemeComboBox.SelectedValue = settings.ThemeName;
-        if (ThemeComboBox.SelectedValue is null && ThemeComboBox.Items.Count > 0)
+        _suppressThemePreview = true;
+        try
         {
-            ThemeComboBox.SelectedIndex = 0;
+            ThemeComboBox.SelectedValue = settings.ThemeName;
+            if (ThemeComboBox.SelectedValue is null && ThemeComboBox.Items.Count > 0)
+            {
+                ThemeComboBox.SelectedIndex = 0;
+            }
+        }
+        finally
+        {
+            _suppressThemePreview = false;
         }
 
         EnableAutoExpandCheckBox.IsChecked = settings.EnableAutoExpand;
@@ -168,6 +390,9 @@ public partial class SettingsWindow : System.Windows.Window
         string claudePath = ClaudeExePathTextBox.Text.Trim();
         string chatGptPath = ChatGptExePathTextBox.Text.Trim();
 
+        _agyStatus = null;
+        _claudeStatus = null;
+        _chatGptStatus = null;
         SetStatusBadge(AgyStatusText, null);
         SetStatusBadge(ClaudeStatusText, null);
         SetStatusBadge(ChatGptStatusText, null);
@@ -182,27 +407,30 @@ public partial class SettingsWindow : System.Windows.Window
             return;
         }
 
-        SetStatusBadge(AgyStatusText, results[0]);
-        SetStatusBadge(ClaudeStatusText, results[1]);
-        SetStatusBadge(ChatGptStatusText, results[2]);
+        _agyStatus = results[0];
+        _claudeStatus = results[1];
+        _chatGptStatus = results[2];
+        SetStatusBadge(AgyStatusText, _agyStatus);
+        SetStatusBadge(ClaudeStatusText, _claudeStatus);
+        SetStatusBadge(ChatGptStatusText, _chatGptStatus);
     }
 
-    private static void SetStatusBadge(System.Windows.Controls.TextBlock target, bool? available)
+    private void SetStatusBadge(System.Windows.Controls.TextBlock target, bool? available)
     {
         if (available is null)
         {
             target.Text = "...";
-            target.Foreground = StatusCheckingBrush;
+            target.Foreground = _statusCheckingBrush;
         }
         else if (available.Value)
         {
             target.Text = "✓ Hazır";
-            target.Foreground = StatusReadyBrush;
+            target.Foreground = _statusReadyBrush;
         }
         else
         {
             target.Text = "Bulunamadı";
-            target.Foreground = StatusMissingBrush;
+            target.Foreground = _statusMissingBrush;
         }
     }
 
@@ -298,6 +526,7 @@ public partial class SettingsWindow : System.Windows.Window
         var defaults = new AppSettings();
         defaults.Normalize();
         PopulateFields(defaults);
+        ApplyWindowTheme(defaults.ThemeName);
     }
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)

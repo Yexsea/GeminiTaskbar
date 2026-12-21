@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly AgyClientService _agyService;
     private readonly PowerAndGameMonitorService _perfMonitor;
     private readonly GlobalHotkeyService _globalHotkey = new();
+    private readonly PromptHistoryService _promptHistory = new();
 
     private AppSettings _settings;
     private BarThemePalette _theme;
@@ -139,10 +140,13 @@ public partial class MainWindow : Window
         _popups = new PopupWindowCoordinator(_agyService, Dispatcher, _theme);
         _popups.SetPartnerBarHandle(_hwnd);
         _popups.OpenInGeminiAppRequested += prompt => _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
+        _popups.OpenSettingsRequested += OpenSettingsDialog;
         _popups.PreviewActionPromptRequested += OnPreviewActionPromptSelected;
         _popups.PreviewUrlActionRequested += (url, isTranslate) => _ = HandleUrlPreviewActionAsync(url, isTranslate);
         _popups.MultilineSubmitRequested += OnMultilineSubmitRequested;
         _popups.MultilineCancelledWithDraft += OnMultilineCancelledWithDraft;
+
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         _typingOverlay.TypingPulse += () =>
             _effectsController.PlayTypingPulse(_settings.EnableAuroraBorder, _animationsSuspended, _animationsThrottled, _isFocused);
@@ -240,6 +244,7 @@ public partial class MainWindow : Window
     private void InitializeTrayIcon()
     {
         _trayService = new TrayIconService(_settings.StartWithWindows);
+        _trayService.ApplyTheme(_theme);
         _trayService.OpenMiniOverlayRequested += () => Dispatcher.BeginInvoke(() => _ = TriggerGeminiAppAsync(string.Empty, startNewChat: false));
         _trayService.OpenSettingsRequested += () => Dispatcher.BeginInvoke(OpenSettingsDialog);
         _trayService.RefreshPositionRequested += () => Dispatcher.BeginInvoke(() => _taskbarTracker.ResetCacheAndRefresh());
@@ -824,6 +829,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _promptHistory.Add(trimmed);
         _popups?.HidePreview();
         _typingOverlay?.ClearWithLaunchWarp();
 
@@ -859,6 +865,7 @@ public partial class MainWindow : Window
             string trimmed = prompt.Trim();
             if (!string.IsNullOrEmpty(trimmed))
             {
+                _promptHistory.Add(trimmed);
                 _typingOverlay?.ClearWithLaunchWarp();
             }
 
@@ -933,9 +940,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume || _isShuttingDown)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            if (_isShuttingDown) return;
+            _taskbarTracker.ResetCacheAndRefresh();
+            EnforceZOrderAboveTaskbarIfNeeded(force: true);
+        });
+    }
+
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _isShuttingDown = true;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _zOrderWatchdog?.Stop();
         _environmentTimer?.Stop();
         _expandController?.Stop();
@@ -1110,13 +1133,12 @@ public partial class MainWindow : Window
     private void PromptTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
+        bool shiftDown = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        bool altDown = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+        bool ctrlDown = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
 
         if (key == Key.Enter)
         {
-            bool shiftDown = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
-            bool altDown = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
-            bool ctrlDown = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
-
             if (shiftDown && !altDown && !ctrlDown)
             {
                 e.Handled = true;
@@ -1137,6 +1159,44 @@ public partial class MainWindow : Window
 
             e.Handled = true;
             DispatchSubmit(PromptTextBox.Text, altDown, ctrlDown);
+        }
+        else if (key == Key.Up && !shiftDown && !altDown && !ctrlDown && PromptTextBox.LineCount <= 1)
+        {
+            if (_promptHistory.TryNavigatePrevious(PromptTextBox.Text, out string prev))
+            {
+                _typingOverlay?.SetTextSilently(prev);
+                PromptTextBox.CaretIndex = prev.Length;
+                UpdateInputUiState();
+                e.Handled = true;
+            }
+        }
+        else if (key == Key.Down && !shiftDown && !altDown && !ctrlDown && PromptTextBox.LineCount <= 1)
+        {
+            if (_promptHistory.TryNavigateNext(PromptTextBox.Text, out string next))
+            {
+                _typingOverlay?.SetTextSilently(next);
+                PromptTextBox.CaretIndex = next.Length;
+                UpdateInputUiState();
+                e.Handled = true;
+            }
+        }
+        else if (key == Key.Tab && !altDown && !ctrlDown && string.IsNullOrEmpty(PromptTextBox.Text))
+        {
+            SwitchProvider(
+                shiftDown ? AiProviderMetadata.Previous(_activeProvider) : AiProviderMetadata.Next(_activeProvider),
+                animateLogo: true);
+            e.Handled = true;
+        }
+        else if (ctrlDown && !altDown && key is Key.D1 or Key.D2 or Key.D3)
+        {
+            AiProvider target = key switch
+            {
+                Key.D1 => AiProvider.Gemini,
+                Key.D2 => AiProvider.Claude,
+                _ => AiProvider.ChatGpt
+            };
+            SwitchProvider(target, animateLogo: true);
+            e.Handled = true;
         }
         else if (key == Key.Escape)
         {

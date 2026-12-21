@@ -177,7 +177,7 @@
                               Header="Tema"
                               Style="{StaticResource DarkMenuItemStyle}" />
                     <MenuItem x:Name="MenuPreferAgy"
-                              Header="Enter ile Hızlı Yanıt (agy)"
+                              Header="Enter ile Hızlı Yanıt (CLI)"
                               IsCheckable="True"
                               Style="{StaticResource DarkMenuItemStyle}"
                               Click="MenuPreferAgy_Click" />
