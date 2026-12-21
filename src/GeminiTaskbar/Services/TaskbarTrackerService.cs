@@ -32,13 +32,16 @@ public sealed class TaskbarTrackerService : IDisposable
     private AutomationElement? _cachedStartButton;
 
     private TaskbarSnapshot? _lastSnapshot;
+    private string? _lastActiveAppProcess;
     private int _refreshInFlight;
     private bool _disposed;
 
     public event Action<TaskbarSnapshot>? LayoutChanged;
     public event Action? TaskbarActivated;
+    public event Action<string?>? ActiveAppChanged;
 
     public TaskbarSnapshot? CurrentSnapshot => _lastSnapshot;
+    public string? LastActiveAppProcessName => _lastActiveAppProcess;
 
     public TaskbarTrackerService(Dispatcher dispatcher)
     {
@@ -59,7 +62,7 @@ public sealed class TaskbarTrackerService : IDisposable
         const uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
         _foregroundHook = NativeMethods.SetWinEventHook(
             NativeMethods.EVENT_SYSTEM_FOREGROUND,
-            NativeMethods.EVENT_SYSTEM_FOREGROUND,
+            NativeMethods.EVENT_SYSTEM_MENUEND,
             IntPtr.Zero,
             _winEventCallback,
             0,
@@ -68,7 +71,7 @@ public sealed class TaskbarTrackerService : IDisposable
 
         _showHideHook = NativeMethods.SetWinEventHook(
             NativeMethods.EVENT_OBJECT_SHOW,
-            NativeMethods.EVENT_OBJECT_HIDE,
+            NativeMethods.EVENT_OBJECT_FOCUS,
             IntPtr.Zero,
             _winEventCallback,
             0,
@@ -144,15 +147,19 @@ public sealed class TaskbarTrackerService : IDisposable
     {
         if (_disposed || hwnd == IntPtr.Zero || hwnd == _ownHwnd) return;
 
-        if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
+        if (eventType is NativeMethods.EVENT_SYSTEM_FOREGROUND
+            or NativeMethods.EVENT_SYSTEM_MENUSTART
+            or NativeMethods.EVENT_SYSTEM_MENUEND)
         {
-            if (hwnd == _cachedTaskbarHwnd)
+            if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
             {
-                _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
-                {
-                    if (!_disposed) TaskbarActivated?.Invoke();
-                });
+                TrackForegroundProcessAsync(hwnd);
             }
+
+            _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+            {
+                if (!_disposed) TaskbarActivated?.Invoke();
+            });
 
             RequestRefresh();
             return;
@@ -160,13 +167,81 @@ public sealed class TaskbarTrackerService : IDisposable
 
         if (hwnd == _cachedTaskbarHwnd)
         {
-            if (eventType == NativeMethods.EVENT_OBJECT_LOCATIONCHANGE ||
-                eventType == NativeMethods.EVENT_OBJECT_SHOW ||
-                eventType == NativeMethods.EVENT_OBJECT_HIDE)
+            if (eventType is NativeMethods.EVENT_OBJECT_SHOW
+                or NativeMethods.EVENT_OBJECT_REORDER
+                or NativeMethods.EVENT_OBJECT_FOCUS)
+            {
+                _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+                {
+                    if (!_disposed) TaskbarActivated?.Invoke();
+                });
+            }
+
+            if (eventType is NativeMethods.EVENT_OBJECT_LOCATIONCHANGE
+                or NativeMethods.EVENT_OBJECT_SHOW
+                or NativeMethods.EVENT_OBJECT_HIDE)
             {
                 RequestRefresh();
             }
         }
+        else if (eventType == NativeMethods.EVENT_OBJECT_HIDE)
+        {
+            // Immediately reclaim top Z-order the millisecond Start Menu or Win+S SearchHost hides
+            string cls = NativeMethods.GetWindowClassName(hwnd);
+            if (cls is "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+            {
+                _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+                {
+                    if (!_disposed) TaskbarActivated?.Invoke();
+                });
+            }
+        }
+    }
+
+    private void TrackForegroundProcessAsync(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || hwnd == _ownHwnd || hwnd == _cachedTaskbarHwnd) return;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                string cls = NativeMethods.GetWindowClassName(hwnd);
+                if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+                    or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+                {
+                    return;
+                }
+
+                _ = NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid == 0) return;
+
+                using var proc = Process.GetProcessById((int)pid);
+                string name = proc.ProcessName;
+                if (string.IsNullOrWhiteSpace(name) ||
+                    string.Equals(name, "GeminiTaskbar", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "explorer", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (!string.Equals(_lastActiveAppProcess, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastActiveAppProcess = name;
+                    if (!_disposed)
+                    {
+                        _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                        {
+                            if (!_disposed) ActiveAppChanged?.Invoke(name);
+                        });
+                    }
+                }
+            }
+            catch
+            {
+                // Process may have exited or require higher privileges
+            }
+        });
     }
 
     private TaskbarSnapshot? CaptureSnapshot(bool forceRebind)

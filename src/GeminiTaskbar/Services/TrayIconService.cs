@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -196,6 +198,22 @@ public sealed class TrayIconService : IDisposable
 
     private static Icon CreateSparkleIcon(out IntPtr iconHandle)
     {
+        iconHandle = IntPtr.Zero;
+
+        try
+        {
+            using Stream? stream = Assembly.GetExecutingAssembly()
+                .GetManifestResourceStream("GeminiTaskbar.Assets.gemini_logo.ico");
+            if (stream is not null)
+            {
+                return new Icon(stream, 32, 32);
+            }
+        }
+        catch
+        {
+            // Fall back to procedural sparkle icon if embedded resource cannot be loaded
+        }
+
         const int size = 32;
         using var bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))

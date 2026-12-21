@@ -105,6 +105,53 @@ public sealed class GeminiAutomationService
         }
     }
 
+    public async Task<GeminiDeliveryResult> TriggerVoiceDictationAsync(
+        AppSettings settings,
+        TaskbarSnapshot? taskbarSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await _deliveryLock.WaitAsync(0, cancellationToken))
+        {
+            return new GeminiDeliveryResult(false, "Önceki işlem henüz tamamlanmadı.");
+        }
+
+        try
+        {
+            await WaitForModifiersReleasedAsync(350, cancellationToken);
+
+            var overlayHwnd = await EnsureOverlayVisibleAsync(settings, cancellationToken);
+            if (overlayHwnd == IntPtr.Zero)
+            {
+                return new GeminiDeliveryResult(false, "Gemini Alt+G mini penceresi açılamadı.");
+            }
+
+            if (settings.AnchorOverlayAboveBar && taskbarSnapshot is not null)
+            {
+                PositionOverlayAboveBar(overlayHwnd, taskbarSnapshot, settings.OverlayGapPx);
+            }
+
+            FocusWindowReliably(overlayHwnd);
+            await Task.Delay(180, cancellationToken);
+
+            // Gemini mini-overlay built-in dictation shortcut (Ctrl+Shift+D)
+            NativeMethods.SendKeyChord(NativeMethods.VK_CONTROL, NativeMethods.VK_SHIFT, NativeMethods.VK_D);
+            return new GeminiDeliveryResult(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return new GeminiDeliveryResult(false, "İşlem iptal edildi.");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[GeminiAutomation] Dictation error: {ex}");
+            return new GeminiDeliveryResult(false, ex.Message);
+        }
+        finally
+        {
+            _deliveryLock.Release();
+        }
+    }
+
     public static IntPtr FindOverlayWindow()
     {
         IntPtr found = IntPtr.Zero;
