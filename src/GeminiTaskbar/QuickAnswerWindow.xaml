@@ -415,7 +415,8 @@
                                                   Background="Transparent"
                                                   BorderThickness="0"
                                                   Padding="0"
-                                                  IsSelectionEnabled="True" />
+                                                  IsSelectionEnabled="True"
+                                                  PreviewMouseWheel="OnResponseViewerPreviewMouseWheel" />
 
                         <StackPanel x:Name="LoadingPanel"
                                     Orientation="Horizontal"

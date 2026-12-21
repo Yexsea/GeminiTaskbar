@@ -226,6 +226,12 @@ public partial class QuickAnswerWindow : Window
             RootCard.Opacity = 0;
             CardSlideTransform.Y = 18;
         }
+        else
+        {
+            // Keep the already-open card firmly visible when clearing previous animation clocks on Turn 2+.
+            RootCard.Opacity = 1.0;
+            CardSlideTransform.Y = 0.0;
+        }
 
         PrepareForPrompt(prompt.Trim());
         UpdateLayout();
@@ -323,7 +329,8 @@ public partial class QuickAnswerWindow : Window
     /// </summary>
     public void CheckDismissIfOutsideFocus()
     {
-        if (Visibility != Visibility.Visible || _isHiding || _isPinned) return;
+        // Never auto-dismiss while an AI response is actively streaming/loading or when pinned.
+        if (Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null) return;
         if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc) return;
 
         long checkGen = Interlocked.Increment(ref _dismissCheckGeneration);
@@ -337,7 +344,7 @@ public partial class QuickAnswerWindow : Window
 
         await Dispatcher.InvokeAsync(async () =>
         {
-            if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned)
+            if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
             {
                 return;
             }
@@ -421,7 +428,7 @@ public partial class QuickAnswerWindow : Window
         else
         {
             PromptChipBorder.Visibility = Visibility.Collapsed;
-            RenderConversationDocument(autoScrollIfNearBottom: true);
+            RenderConversationDocument(autoScrollIfNearBottom: false);
         }
 
         ErrorBanner.Visibility = Visibility.Collapsed;
@@ -432,6 +439,7 @@ public partial class QuickAnswerWindow : Window
         LoadingStatusText.Text = "Yanıt hazırlanıyor...";
         StartLoadingIndicator();
         ResponseScrollViewer.ScrollToEnd();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => ResponseScrollViewer.ScrollToEnd());
     }
 
     private async Task SendToAgyAsync(string prompt)
@@ -640,6 +648,10 @@ public partial class QuickAnswerWindow : Window
         RootCard.BeginAnimation(OpacityProperty, null);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
 
+        // Set base local values to the final visible state so stripping animation clocks later never snaps Opacity back to 0.
+        RootCard.Opacity = 1.0;
+        CardSlideTransform.Y = 0.0;
+
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(185))
@@ -654,6 +666,17 @@ public partial class QuickAnswerWindow : Window
 
         RootCard.BeginAnimation(OpacityProperty, fadeIn);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, slideUp);
+    }
+
+    private void OnResponseViewerPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        // Forward wheel scrolling from FlowDocumentScrollViewer to the outer ResponseScrollViewer.
+        if (!e.Handled)
+        {
+            double nextOffset = ResponseScrollViewer.VerticalOffset - (e.Delta * 0.6);
+            ResponseScrollViewer.ScrollToVerticalOffset(Math.Clamp(nextOffset, 0, ResponseScrollViewer.ScrollableHeight));
+            e.Handled = true;
+        }
     }
 
     private void StartLoadingIndicator()

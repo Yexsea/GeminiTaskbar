@@ -185,6 +185,8 @@ public partial class MultilineInputWindow : Window
     {
         CardBorder.BeginAnimation(OpacityProperty, null);
         CardTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+        CardBorder.Opacity = 1.0;
+        CardTranslate.Y = 0.0;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(220);

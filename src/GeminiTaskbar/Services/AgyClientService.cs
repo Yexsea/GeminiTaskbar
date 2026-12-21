@@ -24,6 +24,7 @@ public sealed partial class AgyClientService : IDisposable
     private static readonly ConcurrentDictionary<string, string> ExecutableCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ProcessJobTracker _jobTracker = new();
+    private readonly HiddenDesktopLauncher _hiddenLauncher = new();
 
     public Task<AgyStreamChunk> StreamPromptAsync(
         string prompt,
@@ -90,11 +91,12 @@ public sealed partial class AgyClientService : IDisposable
         string? currentConversationId = string.IsNullOrWhiteSpace(conversationId) ? null : conversationId.Trim();
         string cacheKey = $"{provider}:{exePath?.Trim() ?? string.Empty}";
 
-        // Discover and launch on a background thread so WPF animations never hitch.
-        var (process, resolvedCandidate, lastStartException) = await Task.Run(() =>
+        // Discover and launch on a background thread on an invisible Win32 desktop so zero console
+        // windows can ever flash (even from grandchild processes like git.exe or conhost.exe).
+        var (session, resolvedCandidate, lastStartException) = await Task.Run(() =>
         {
             var candidates = ResolveExecutableCandidates(provider, exePath);
-            Process? started = null;
+            HiddenProcessSession? started = null;
             string? usedCandidate = null;
             Exception? lastEx = null;
 
@@ -105,6 +107,22 @@ public sealed partial class AgyClientService : IDisposable
                 var startInfo = BuildStartInfo(provider, candidate, prompt, model, currentConversationId);
                 try
                 {
+                    HiddenProcessSession? hiddenSession = _hiddenLauncher.TryStart(startInfo, _jobTracker, out Exception? hiddenEx);
+                    if (hiddenSession is not null)
+                    {
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            hiddenSession.KillTree();
+                            hiddenSession.Dispose();
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+
+                        started = hiddenSession;
+                        usedCandidate = candidate;
+                        break;
+                    }
+
+                    // Fallback to standard Process.Start only if CreateDesktop is unavailable.
                     var candidateProcess = new Process
                     {
                         StartInfo = startInfo,
@@ -114,29 +132,23 @@ public sealed partial class AgyClientService : IDisposable
                     if (candidateProcess.Start())
                     {
                         _jobTracker.TryAssignProcess(candidateProcess);
+                        try { candidateProcess.StandardInput.Close(); } catch { }
 
-                        try
-                        {
-                            candidateProcess.StandardInput.Close();
-                        }
-                        catch
-                        {
-                            // Ignore closed stdin pipe.
-                        }
-
+                        var fallbackSession = new HiddenProcessSession(candidateProcess);
                         if (cancellationToken.IsCancellationRequested)
                         {
-                            TryKillProcessTree(candidateProcess, SafeGetPid(candidateProcess));
-                            candidateProcess.Dispose();
+                            fallbackSession.KillTree();
+                            fallbackSession.Dispose();
                             cancellationToken.ThrowIfCancellationRequested();
                         }
 
-                        started = candidateProcess;
+                        started = fallbackSession;
                         usedCandidate = candidate;
                         break;
                     }
 
                     candidateProcess.Dispose();
+                    lastEx = hiddenEx;
                 }
                 catch (Win32Exception ex)
                 {
@@ -151,7 +163,7 @@ public sealed partial class AgyClientService : IDisposable
             return (started, usedCandidate, lastEx);
         }, cancellationToken).ConfigureAwait(false);
 
-        if (process is null)
+        if (session is null)
         {
             ExecutableCache.TryRemove(cacheKey, out _);
             string detail = lastStartException?.Message ?? $"{cliName} yürütülebilir dosyası bulunamadı.";
@@ -168,11 +180,9 @@ public sealed partial class AgyClientService : IDisposable
             ExecutableCache[cacheKey] = resolvedCandidate;
         }
 
-        int processId = SafeGetPid(process);
-
-        using (process)
+        using (session)
         using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-        using (timeoutCts.Token.Register(() => TryKillProcessTree(process, processId)))
+        using (timeoutCts.Token.Register(() => session.KillTree()))
         {
             var accumulated = new StringBuilder();
             var nonJsonStdoutLines = new List<string>();
@@ -199,7 +209,7 @@ public sealed partial class AgyClientService : IDisposable
                 }
             }
 
-            Task<string> stderrTask = ReadAllSafeAsync(process.StandardError);
+            Task<string> stderrTask = ReadAllSafeAsync(session.StandardError);
             timeoutCts.CancelAfter(StreamInactivityTimeout);
 
             try
@@ -208,7 +218,7 @@ public sealed partial class AgyClientService : IDisposable
                 {
                     timeoutCts.Token.ThrowIfCancellationRequested();
 
-                    string? line = await process.StandardOutput
+                    string? line = await session.StandardOutput
                         .ReadLineAsync(timeoutCts.Token)
                         .ConfigureAwait(false);
 
@@ -247,16 +257,16 @@ public sealed partial class AgyClientService : IDisposable
                     }
                 }
 
-                await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+                await session.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 timedOut = true;
-                TryKillProcessTree(process, processId);
+                session.KillTree();
             }
             catch (OperationCanceledException)
             {
-                TryKillProcessTree(process, processId);
+                session.KillTree();
                 await WaitStderrBoundedAsync(stderrTask).ConfigureAwait(false);
                 throw;
             }
@@ -283,9 +293,9 @@ public sealed partial class AgyClientService : IDisposable
                     errorMessage);
             }
 
-            if (process.ExitCode != 0 && !receivedResultEvent)
+            if (session.ExitCode != 0 && !receivedResultEvent)
             {
-                string fallbackError = BuildFallbackErrorMessage(cliName, process.ExitCode, stderr, nonJsonStdoutLines);
+                string fallbackError = BuildFallbackErrorMessage(cliName, session.ExitCode, stderr, nonJsonStdoutLines);
 
                 return new AgyStreamChunk(
                     null,
@@ -1390,6 +1400,7 @@ public sealed partial class AgyClientService : IDisposable
 
     public void Dispose()
     {
+        _hiddenLauncher.Dispose();
         _jobTracker.Dispose();
     }
 

@@ -69,6 +69,16 @@ internal sealed class ProcessJobTracker : IDisposable
         }
     }
 
+    public void TryAssignProcessHandle(IntPtr processHandle)
+    {
+        if (_disposed || _jobHandle == IntPtr.Zero || processHandle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _ = AssignProcessToJobObject(_jobHandle, processHandle);
+    }
+
     public void Dispose()
     {
         if (_disposed)
