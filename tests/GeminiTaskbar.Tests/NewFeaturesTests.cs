@@ -16,6 +16,7 @@ public sealed class NewFeaturesTests
     [InlineData("12,5 * 4", "50")]
     [InlineData("sqrt(81)", "9")]
     [InlineData("15% of 800", "120")]
+    [InlineData("10 % -3", "1")]
     public void QuickEvaluatorService_TryEvaluate_BasicMathReturnsExpectedResult(string expression, string expectedCopyText)
     {
         QuickPreviewResult? result = QuickEvaluatorService.TryEvaluate(expression);
@@ -47,6 +48,7 @@ public sealed class NewFeaturesTests
 
     [Theory]
     [InlineData("100 km to mi", "62,1371", "mi")]
+    [InlineData("100 km->mi", "62,1371", "mi")]
     [InlineData("37 c to f", "98,6", "°F")]
     [InlineData("256 mb to gb", "0,25", "GB")]
     [InlineData("10 kg to lb", "22,0462", "lb")]
@@ -67,6 +69,7 @@ public sealed class NewFeaturesTests
     [Theory]
     [InlineData("https://example.com/test", "https://example.com/test")]
     [InlineData("www.google.com", "https://www.google.com")]
+    [InlineData("http://localhost:3000", "http://localhost:3000")]
     public void QuickEvaluatorService_TryEvaluate_UrlDetectionReturnsUrlKindWithSuggestedPrompts(
         string input,
         string expectedCopyText)
@@ -144,6 +147,7 @@ public sealed class NewFeaturesTests
     [Theory]
     [InlineData("VALORANT-Win64-Shipping", true)]
     [InlineData("cs2.exe", true)]
+    [InlineData("javaw", false)]
     [InlineData("notepad", false)]
     public void PowerAndGameMonitorService_IsKnownGameProcess_IdentifiesGamesCorrectly(
         string processName,
@@ -208,6 +212,7 @@ public sealed class NewFeaturesTests
     [InlineData("claude", "Claude")]
     [InlineData("  CLAUDE  ", "Claude")]
     [InlineData("codex", "ChatGpt")]
+    [InlineData("openai", "ChatGpt")]
     [InlineData("chatgpt", "ChatGpt")]
     [InlineData("  ChatGPT ", "ChatGpt")]
     [InlineData("gemini", "Gemini")]
@@ -272,7 +277,8 @@ public sealed class NewFeaturesTests
             EnableAuroraBorder = false,
             EnableMagneticLogo = false,
             EnableSmoothCaret = false,
-            EnableSparkleDissolve = false
+            EnableSparkleDissolve = false,
+            EnableGlobalHotkey = false
         };
 
         AppSettings clone = original.Clone();
@@ -298,5 +304,6 @@ public sealed class NewFeaturesTests
         Assert.Equal(original.EnableMagneticLogo, clone.EnableMagneticLogo);
         Assert.Equal(original.EnableSmoothCaret, clone.EnableSmoothCaret);
         Assert.Equal(original.EnableSparkleDissolve, clone.EnableSparkleDissolve);
+        Assert.Equal(original.EnableGlobalHotkey, clone.EnableGlobalHotkey);
     }
 }

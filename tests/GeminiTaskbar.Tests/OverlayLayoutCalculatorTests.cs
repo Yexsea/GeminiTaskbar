@@ -288,4 +288,75 @@ public sealed class OverlayLayoutCalculatorTests
         Assert.Equal(240.0, width, precision: 6);
         Assert.Equal(64.0, height, precision: 6);
     }
+
+    [Fact]
+    public void ComputeOverlayPosition_TopDockedTaskbar_PlacesBelowTaskbar()
+    {
+        var taskbar = new PixelRect(0, 0, 1920, 48);
+        var workArea = new PixelRect(0, 48, 1920, 1080);
+        var barRect = new PixelRect(57, 8, 277, 40);
+
+        PixelRect result = OverlayLayoutCalculator.ComputeOverlayPosition(
+            barRect,
+            taskbar,
+            workArea,
+            overlayWidth: 480,
+            overlayHeight: 140,
+            gapPx: 8);
+
+        Assert.Equal(new PixelRect(49, 56, 529, 196), result);
+    }
+
+    [Fact]
+    public void ComputeOverlayPosition_LeftDockedTaskbar_PlacesToRightOfTaskbar()
+    {
+        var taskbar = new PixelRect(0, 0, 62, 1080);
+        var workArea = new PixelRect(62, 0, 1920, 1080);
+        var barRect = new PixelRect(8, 50, 54, 270);
+
+        PixelRect result = OverlayLayoutCalculator.ComputeOverlayPosition(
+            barRect,
+            taskbar,
+            workArea,
+            overlayWidth: 480,
+            overlayHeight: 140,
+            gapPx: 8);
+
+        Assert.Equal(new PixelRect(70, 42, 550, 182), result);
+    }
+
+    [Fact]
+    public void ComputeOverlayPosition_RightDockedTaskbar_PlacesToLeftOfTaskbar()
+    {
+        var taskbar = new PixelRect(1858, 0, 1920, 1080);
+        var workArea = new PixelRect(0, 0, 1858, 1080);
+        var barRect = new PixelRect(1866, 50, 1912, 270);
+
+        PixelRect result = OverlayLayoutCalculator.ComputeOverlayPosition(
+            barRect,
+            taskbar,
+            workArea,
+            overlayWidth: 480,
+            overlayHeight: 140,
+            gapPx: 8);
+
+        Assert.Equal(new PixelRect(1370, 42, 1850, 182), result);
+    }
+
+    [Fact]
+    public void ComputeOverlayPosition_AnchorAboveBarFalse_CentersInWorkArea()
+    {
+        var barRect = new PixelRect(57, 1040, 277, 1072);
+
+        PixelRect result = OverlayLayoutCalculator.ComputeOverlayPosition(
+            barRect,
+            DefaultTaskbar,
+            DefaultWorkArea,
+            overlayWidth: 480,
+            overlayHeight: 140,
+            gapPx: 8,
+            anchorAboveBar: false);
+
+        Assert.Equal(new PixelRect(720, 446, 1200, 586), result);
+    }
 }
