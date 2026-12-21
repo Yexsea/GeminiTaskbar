@@ -37,8 +37,18 @@ public sealed class AnimatedPlaceholderControl : Grid
 
     public event Action? PhraseTransitionStarted;
 
-    public Brush TextForeground { get; set; } = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8));
-    public Brush CaretBrush { get; set; } = new SolidColorBrush(Color.FromRgb(0x8A, 0xB4, 0xF8));
+    private static readonly Brush DefaultTextForeground = CreateFrozenBrush(0xB8, 0xB8, 0xB8);
+    private static readonly Brush DefaultCaretBrush = CreateFrozenBrush(0x8A, 0xB4, 0xF8);
+
+    public Brush TextForeground { get; set; } = DefaultTextForeground;
+    public Brush CaretBrush { get; set; } = DefaultCaretBrush;
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
     public FontFamily TextFontFamily { get; set; } = new("Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI");
     public double TextFontSize { get; set; } = 13.0;
 

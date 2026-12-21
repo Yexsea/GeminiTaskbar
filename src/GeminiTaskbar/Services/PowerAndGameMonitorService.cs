@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using GeminiTaskbar.Interop;
 
 namespace GeminiTaskbar.Services;
@@ -29,7 +30,6 @@ public sealed class PowerAndGameMonitorService : IDisposable
         "r5apex",
         "Overwatch",
         "Minecraft",
-        "javaw",
         "RobloxPlayerBeta",
         "RocketLeague",
         "FIFA",
@@ -60,13 +60,13 @@ public sealed class PowerAndGameMonitorService : IDisposable
 
         try
         {
-            System.Windows.Forms.PowerStatus powerStatus = System.Windows.Forms.SystemInformation.PowerStatus;
-            isOnBattery = powerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline;
-
-            float lifePercent = powerStatus.BatteryLifePercent;
-            if (float.IsFinite(lifePercent) && lifePercent >= 0f && lifePercent <= 1f)
+            if (GetSystemPowerStatus(out SYSTEM_POWER_STATUS powerStatus))
             {
-                batteryPercent = (int)Math.Round(lifePercent * 100f);
+                isOnBattery = powerStatus.ACLineStatus == 0;
+                if (powerStatus.BatteryLifePercent <= 100)
+                {
+                    batteryPercent = powerStatus.BatteryLifePercent;
+                }
             }
         }
         catch
@@ -134,24 +134,34 @@ public sealed class PowerAndGameMonitorService : IDisposable
             // Ignore shell notification state errors on restricted environments.
         }
 
-        Process[]? processes = null;
+        IntPtr snapshot = IntPtr.Zero;
         try
         {
-            processes = Process.GetProcesses();
-            foreach (Process process in processes)
+            snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (snapshot == IntPtr.Zero || snapshot == InvalidHandleValue)
             {
-                try
+                return (false, null);
+            }
+
+            var entry = new PROCESSENTRY32W
+            {
+                dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>()
+            };
+
+            if (Process32FirstW(snapshot, ref entry))
+            {
+                do
                 {
-                    string name = process.ProcessName;
-                    if (IsKnownGameProcess(name))
+                    string exeName = entry.szExeFile;
+                    if (!string.IsNullOrEmpty(exeName) && IsKnownGameProcess(exeName))
                     {
-                        return (true, name);
+                        string displayName = exeName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                            ? exeName[..^4]
+                            : exeName;
+                        return (true, displayName);
                     }
                 }
-                catch
-                {
-                    // Process may have exited or access may be denied.
-                }
+                while (Process32NextW(snapshot, ref entry));
             }
         }
         catch
@@ -160,24 +170,64 @@ public sealed class PowerAndGameMonitorService : IDisposable
         }
         finally
         {
-            if (processes is not null)
+            if (snapshot != IntPtr.Zero && snapshot != InvalidHandleValue)
             {
-                foreach (Process process in processes)
-                {
-                    try
-                    {
-                        process.Dispose();
-                    }
-                    catch
-                    {
-                        // Ignore disposal errors.
-                    }
-                }
+                CloseHandle(snapshot);
             }
         }
 
         return (false, null);
     }
+
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     public void Dispose()
     {

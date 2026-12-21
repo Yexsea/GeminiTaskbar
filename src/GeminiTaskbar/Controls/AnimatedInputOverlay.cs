@@ -29,6 +29,8 @@ public sealed class AnimatedInputOverlay
     private const int MaxAnimatedBatch = 22;
     private const long RepeatFxThrottleMs = 52;
 
+    private static readonly Geometry SparkleStarGeometry = CreateFrozenSparkleGeometry();
+
     private static readonly SolidColorBrush[] GeminiSparkleBrushes =
     [
         CreateFrozen(0xEA, 0x43, 0x35), // Google Red
@@ -56,6 +58,7 @@ public sealed class AnimatedInputOverlay
     private bool _sparkleDissolveEnabled = true;
     private bool _suppressNextChange;
     private bool _isFocused;
+    private bool _caretBlinkActive;
 
     public event Action? TypingPulse;
 
@@ -231,7 +234,7 @@ public sealed class AnimatedInputOverlay
                 double sz = 4.2 + rng.NextDouble() * 3.0;
                 var sparkle = new Path
                 {
-                    Data = Geometry.Parse("M 6,0 C 6.4,3.4 8.6,5.6 12,6 C 8.6,6.4 6.4,8.6 6,12 C 5.6,8.6 3.4,6.4 0,6 C 3.4,5.6 5.6,3.4 6,0 Z"),
+                    Data = SparkleStarGeometry,
                     Width = sz,
                     Height = sz,
                     Stretch = Stretch.Uniform,
@@ -534,8 +537,15 @@ public sealed class AnimatedInputOverlay
 
             if (!_enabled || !_smoothCaretEnabled || !_isFocused || _textBox.SelectionLength > 0)
             {
+                _smoothCaret.BeginAnimation(UIElement.OpacityProperty, null);
                 _smoothCaret.Opacity = 0;
+                _caretBlinkActive = false;
                 return;
+            }
+
+            if (!_caretBlinkActive)
+            {
+                StartCaretBlink();
             }
 
             double targetX = Math.Clamp(rect.Left, 0, Math.Max(0, _textBox.ActualWidth - 2));
@@ -572,11 +582,13 @@ public sealed class AnimatedInputOverlay
         blink.KeyFrames.Add(new LinearDoubleKeyFrame(0.12, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(980))));
         blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1120))));
 
+        _caretBlinkActive = true;
         _smoothCaret.BeginAnimation(UIElement.OpacityProperty, blink);
     }
 
     private void StopCaretBlink()
     {
+        _caretBlinkActive = false;
         _smoothCaret.BeginAnimation(UIElement.OpacityProperty, null);
         _smoothCaret.Opacity = 0;
     }
@@ -639,6 +651,13 @@ public sealed class AnimatedInputOverlay
         Canvas.SetLeft(tb, left);
         Canvas.SetTop(tb, top);
         return tb;
+    }
+
+    private static Geometry CreateFrozenSparkleGeometry()
+    {
+        var geometry = Geometry.Parse("M 6,0 C 6.4,3.4 8.6,5.6 12,6 C 8.6,6.4 6.4,8.6 6,12 C 5.6,8.6 3.4,6.4 0,6 C 3.4,5.6 5.6,3.4 6,0 Z");
+        geometry.Freeze();
+        return geometry;
     }
 
     private static SolidColorBrush CreateFrozen(byte r, byte g, byte b)

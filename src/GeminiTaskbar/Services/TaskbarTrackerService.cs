@@ -27,13 +27,17 @@ public sealed class TaskbarTrackerService : IDisposable
     private IntPtr _showHideHook;
 
     private IntPtr _ownHwnd;
+    private uint _hookedExplorerPid;
+    private readonly object _cacheLock = new();
     private IntPtr _cachedTaskbarHwnd;
     private AutomationElement? _cachedSearchButton;
     private AutomationElement? _cachedStartButton;
 
-    private TaskbarSnapshot? _lastSnapshot;
-    private string? _lastActiveAppProcess;
+    private volatile TaskbarSnapshot? _lastSnapshot;
+    private volatile string? _lastActiveAppProcess;
     private int _refreshInFlight;
+    private int _pendingForceRebind;
+    private bool _started;
     private bool _disposed;
 
     public event Action<TaskbarSnapshot>? LayoutChanged;
@@ -48,15 +52,18 @@ public sealed class TaskbarTrackerService : IDisposable
         _dispatcher = dispatcher;
         _winEventCallback = OnWinEvent;
 
+        // WinEvent hooks catch instant transitions; reconcile timer is a low-frequency fallback.
         _reconcileTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(350)
+            Interval = TimeSpan.FromMilliseconds(2500)
         };
         _reconcileTimer.Tick += (_, _) => RequestRefresh();
     }
 
     public void Start(IntPtr ownHwnd)
     {
+        if (_disposed || _started) return;
+        _started = true;
         _ownHwnd = ownHwnd;
 
         const uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
@@ -78,37 +85,69 @@ public sealed class TaskbarTrackerService : IDisposable
             0,
             flags);
 
-        _locationHook = NativeMethods.SetWinEventHook(
-            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
-            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
-            IntPtr.Zero,
-            _winEventCallback,
-            0,
-            0,
-            flags);
+        AttachExplorerLocationHook();
 
         _reconcileTimer.Start();
         RequestRefresh(forceRebind: true);
     }
 
+    private void AttachExplorerLocationHook()
+    {
+        IntPtr tb = NativeMethods.FindWindow("Shell_TrayWnd", null);
+        if (tb == IntPtr.Zero) return;
+
+        _ = NativeMethods.GetWindowThreadProcessId(tb, out uint explorerPid);
+        if (explorerPid == 0 || explorerPid == _hookedExplorerPid) return;
+
+        if (_locationHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWinEvent(_locationHook);
+            _locationHook = IntPtr.Zero;
+        }
+
+        const uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
+        // Scope LOCATIONCHANGE strictly to explorer.exe so other apps/games never flood our UI queue.
+        _locationHook = NativeMethods.SetWinEventHook(
+            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+            IntPtr.Zero,
+            _winEventCallback,
+            explorerPid,
+            0,
+            flags);
+        _hookedExplorerPid = _locationHook != IntPtr.Zero ? explorerPid : 0;
+    }
+
     public void ResetCacheAndRefresh()
     {
-        _cachedTaskbarHwnd = IntPtr.Zero;
-        _cachedSearchButton = null;
-        _cachedStartButton = null;
+        lock (_cacheLock)
+        {
+            _cachedTaskbarHwnd = IntPtr.Zero;
+            _cachedSearchButton = null;
+            _cachedStartButton = null;
+        }
+
+        _dispatcher.BeginInvoke(AttachExplorerLocationHook);
         RequestRefresh(forceRebind: true);
     }
 
     public void RequestRefresh(bool forceRebind = false)
     {
         if (_disposed) return;
+
+        if (forceRebind)
+        {
+            Interlocked.Exchange(ref _pendingForceRebind, 1);
+        }
+
         if (Interlocked.Exchange(ref _refreshInFlight, 1) == 1) return;
 
         Task.Run(() =>
         {
             try
             {
-                var snapshot = CaptureSnapshot(forceRebind);
+                bool effectiveRebind = Interlocked.Exchange(ref _pendingForceRebind, 0) == 1 || forceRebind;
+                var snapshot = CaptureSnapshot(effectiveRebind);
                 if (snapshot is null) return;
 
                 bool changed = _lastSnapshot is null || _lastSnapshot != snapshot;
@@ -132,6 +171,10 @@ public sealed class TaskbarTrackerService : IDisposable
             finally
             {
                 Interlocked.Exchange(ref _refreshInFlight, 0);
+                if (!_disposed && Interlocked.Exchange(ref _pendingForceRebind, 0) == 1)
+                {
+                    RequestRefresh(forceRebind: true);
+                }
             }
         });
     }
@@ -252,11 +295,14 @@ public sealed class TaskbarTrackerService : IDisposable
             return null;
         }
 
-        if (forceRebind || taskbarHwnd != _cachedTaskbarHwnd)
+        lock (_cacheLock)
         {
-            _cachedTaskbarHwnd = taskbarHwnd;
-            _cachedSearchButton = null;
-            _cachedStartButton = null;
+            if (forceRebind || taskbarHwnd != _cachedTaskbarHwnd)
+            {
+                _cachedTaskbarHwnd = taskbarHwnd;
+                _cachedSearchButton = null;
+                _cachedStartButton = null;
+            }
         }
 
         if (!NativeMethods.GetWindowRect(taskbarHwnd, out var tbRaw))
@@ -331,13 +377,24 @@ public sealed class TaskbarTrackerService : IDisposable
 
     private PixelRect TryReadSearchButtonRect(IntPtr taskbarHwnd)
     {
-        if (_cachedSearchButton is not null && TryGetElementRect(_cachedSearchButton, out var cachedRect))
+        AutomationElement? cached;
+        lock (_cacheLock)
+        {
+            cached = _cachedSearchButton;
+        }
+
+        if (cached is not null && TryGetElementRect(cached, out var cachedRect))
         {
             return cachedRect;
         }
 
-        _cachedSearchButton = FindTaskbarElementById(taskbarHwnd, "SearchButton");
-        if (_cachedSearchButton is not null && TryGetElementRect(_cachedSearchButton, out var rect))
+        var found = FindTaskbarElementById(taskbarHwnd, "SearchButton");
+        lock (_cacheLock)
+        {
+            _cachedSearchButton = found;
+        }
+
+        if (found is not null && TryGetElementRect(found, out var rect))
         {
             return rect;
         }
@@ -347,13 +404,24 @@ public sealed class TaskbarTrackerService : IDisposable
 
     private PixelRect TryReadStartButtonRect(IntPtr taskbarHwnd)
     {
-        if (_cachedStartButton is not null && TryGetElementRect(_cachedStartButton, out var cachedRect))
+        AutomationElement? cached;
+        lock (_cacheLock)
+        {
+            cached = _cachedStartButton;
+        }
+
+        if (cached is not null && TryGetElementRect(cached, out var cachedRect))
         {
             return cachedRect;
         }
 
-        _cachedStartButton = FindTaskbarElementById(taskbarHwnd, "StartButton");
-        if (_cachedStartButton is not null && TryGetElementRect(_cachedStartButton, out var rect))
+        var found = FindTaskbarElementById(taskbarHwnd, "StartButton");
+        lock (_cacheLock)
+        {
+            _cachedStartButton = found;
+        }
+
+        if (found is not null && TryGetElementRect(found, out var rect))
         {
             return rect;
         }
