@@ -56,7 +56,6 @@ public partial class QuickAnswerWindow : Window
         && (!string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt));
 
     public event Action<string>? OpenInGeminiAppRequested;
-    public event Action? NewChatRequested;
 
     public QuickAnswerWindow(AgyClientService agyService)
     {
@@ -261,6 +260,8 @@ public partial class QuickAnswerWindow : Window
         }
 
         Activate();
+        FollowUpTextBox.Focus();
+        System.Windows.Input.Keyboard.Focus(FollowUpTextBox);
         _ = SendToAgyAsync(_currentPrompt);
     }
 
@@ -312,6 +313,9 @@ public partial class QuickAnswerWindow : Window
         _responseBuilder.Clear();
         _completedTurns.Clear();
         PromptChipText.Text = string.Empty;
+        FollowUpTextBox.Clear();
+        FollowUpPlaceholderText.Visibility = Visibility.Visible;
+        FollowUpSendButton.IsEnabled = false;
         ResponseViewer.Document = null;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
@@ -329,8 +333,9 @@ public partial class QuickAnswerWindow : Window
     /// </summary>
     public void CheckDismissIfOutsideFocus()
     {
-        // Never auto-dismiss while an AI response is actively streaming/loading or when pinned.
+        // Never auto-dismiss while streaming, pinned, or while user has typed a follow-up draft.
         if (Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null) return;
+        if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text)) return;
         if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc) return;
 
         long checkGen = Interlocked.Increment(ref _dismissCheckGeneration);
@@ -339,12 +344,17 @@ public partial class QuickAnswerWindow : Window
 
     private async Task EvaluateOutsideFocusAsync(long checkGen)
     {
-        await Task.Delay(80);
+        await Task.Delay(100);
         if (checkGen != _dismissCheckGeneration) return;
 
         await Dispatcher.InvokeAsync(async () =>
         {
             if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text))
             {
                 return;
             }
@@ -360,8 +370,8 @@ public partial class QuickAnswerWindow : Window
             }
 
             // Never close if the pointer is currently over the chat card or the taskbar pill.
-            if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 8) ||
-                NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 6))
+            if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
+                NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
             {
                 return;
             }
@@ -371,15 +381,15 @@ public partial class QuickAnswerWindow : Window
             // Windows 11 transiently reports IntPtr.Zero during clicks/transitions — wait once before deciding.
             if (fg == IntPtr.Zero)
             {
-                await Task.Delay(120);
-                if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned)
+                await Task.Delay(140);
+                if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
                 {
                     return;
                 }
 
                 if (IsActive || IsKeyboardFocusWithin ||
-                    NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 8) ||
-                    NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 6))
+                    NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
+                    NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
                 {
                     return;
                 }
@@ -399,6 +409,13 @@ public partial class QuickAnswerWindow : Window
             // Keep open if focus moved to any window owned by our process (context menus, tooltips, settings).
             _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
             if (fgPid == (uint)Environment.ProcessId)
+            {
+                return;
+            }
+
+            // Clicking the taskbar right beside the search pill must never accidentally kill the chat.
+            string fgClass = NativeMethods.GetWindowClassName(fg);
+            if (fgClass is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
             {
                 return;
             }
@@ -613,16 +630,19 @@ public partial class QuickAnswerWindow : Window
         int overlayWidthPx = (int)Math.Round(widthDip * dpiScale);
         int overlayHeightPx = (int)Math.Round(heightDip * dpiScale);
 
-        PixelRect anchorBar = liveBarRect is { IsEmpty: false } ? liveBarRect.Value : snapshot.BarRect;
-        int anchorTopPx = Math.Min(snapshot.TaskbarRect.Top, anchorBar.Top);
+        // Keep horizontal position rock-steady above the base taskbar slot so typing/expanding never slides the chat card.
+        PixelRect baseBar = snapshot.BarRect;
+        int effectiveTopPx = liveBarRect is { IsEmpty: false }
+            ? Math.Min(snapshot.TaskbarRect.Top, liveBarRect.Value.Top)
+            : Math.Min(snapshot.TaskbarRect.Top, baseBar.Top);
         var effectiveTaskbar = new PixelRect(
             snapshot.TaskbarRect.Left,
-            anchorTopPx,
+            effectiveTopPx,
             snapshot.TaskbarRect.Right,
             snapshot.TaskbarRect.Bottom);
 
         PixelRect targetPx = OverlayLayoutCalculator.ComputeOverlayPosition(
-            anchorBar,
+            baseBar,
             effectiveTaskbar,
             snapshot.WorkArea,
             overlayWidthPx,
@@ -848,13 +868,70 @@ public partial class QuickAnswerWindow : Window
         _currentPrompt = string.Empty;
         _responseBuilder.Clear();
         _completedTurns.Clear();
-        PromptChipText.Text = "Yeni sohbet hazır — görev çubuğundan yazın";
+        PromptChipText.Text = "Yeni sohbet hazır — aşağıdan veya görev çubuğundan yazın";
         PromptChipBorder.Visibility = Visibility.Visible;
         ResponseViewer.Document = null;
         CopyButton.IsEnabled = false;
+        FollowUpTextBox.Clear();
+        FollowUpTextBox.Focus();
+        System.Windows.Input.Keyboard.Focus(FollowUpTextBox);
         _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+    }
 
-        NewChatRequested?.Invoke();
+    private void OnFollowUpTextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        bool hasText = !string.IsNullOrWhiteSpace(FollowUpTextBox.Text);
+        FollowUpPlaceholderText.Visibility = string.IsNullOrEmpty(FollowUpTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        FollowUpSendButton.IsEnabled = hasText;
+    }
+
+    private void OnFollowUpPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        if (key == System.Windows.Input.Key.Enter)
+        {
+            bool shiftDown = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) == System.Windows.Input.ModifierKeys.Shift;
+            if (shiftDown)
+            {
+                int caret = FollowUpTextBox.CaretIndex;
+                FollowUpTextBox.Text = FollowUpTextBox.Text.Insert(caret, Environment.NewLine);
+                FollowUpTextBox.CaretIndex = caret + Environment.NewLine.Length;
+                e.Handled = true;
+                return;
+            }
+
+            e.Handled = true;
+            SubmitFollowUpInput();
+        }
+    }
+
+    private void OnFollowUpSendClick(object sender, RoutedEventArgs e)
+    {
+        SubmitFollowUpInput();
+    }
+
+    private void SubmitFollowUpInput()
+    {
+        string text = FollowUpTextBox.Text.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        FollowUpTextBox.Clear();
+        bool keepConversation = !string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt);
+        RunPromptInternal(
+            _currentProvider,
+            text,
+            _currentModel,
+            _currentExePath,
+            _lastSnapshot,
+            _lastGapPx,
+            _lastBarOverride,
+            _anchorAboveBar,
+            keepConversation: keepConversation);
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)

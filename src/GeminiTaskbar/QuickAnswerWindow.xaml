@@ -485,21 +485,70 @@
                         Background="{DynamicResource DividerBrush}"
                         Margin="14,0" />
 
-                <!-- Compact Footer -->
-                <Grid Grid.Row="5" Margin="14,8,12,10">
+                <!-- Footer: Inline follow-up input + Stop + Copy -->
+                <Grid Grid.Row="5" Margin="12,8,12,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock x:Name="FooterHintText"
-                               Grid.Column="0"
-                               Text="Devam sorusu için görev çubuğundan yazın"
-                               Foreground="{DynamicResource MutedTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="11.5"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
+                    <Border x:Name="FollowUpInputBorder"
+                            Grid.Column="0"
+                            Background="{DynamicResource PromptChipBrush}"
+                            BorderBrush="{DynamicResource PromptChipBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="8,3,4,3"
+                            VerticalAlignment="Center">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock x:Name="FollowUpPlaceholderText"
+                                       Grid.Column="0"
+                                       Text="Devam sorusu yaz... (Enter)"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Margin="2,0,0,0"
+                                       IsHitTestVisible="False" />
+
+                            <TextBox x:Name="FollowUpTextBox"
+                                     Grid.Column="0"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="{DynamicResource PrimaryTextBrush}"
+                                     CaretBrush="{DynamicResource AccentBrush}"
+                                     SelectionBrush="#668AB4F8"
+                                     FontFamily="Segoe UI Variable Text, Segoe UI"
+                                     FontSize="12.2"
+                                     VerticalContentAlignment="Center"
+                                     AcceptsReturn="False"
+                                     TextWrapping="Wrap"
+                                     MaxHeight="62"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Disabled"
+                                     Padding="1,2"
+                                     TextChanged="OnFollowUpTextChanged"
+                                     PreviewKeyDown="OnFollowUpPreviewKeyDown" />
+
+                            <Button x:Name="FollowUpSendButton"
+                                    Grid.Column="1"
+                                    Style="{StaticResource HeaderIconButtonStyle}"
+                                    Content="↑"
+                                    FontSize="13"
+                                    FontWeight="Bold"
+                                    Width="24"
+                                    Height="24"
+                                    Margin="4,0,0,0"
+                                    ToolTip="Devam sorusunu gönder (Enter)"
+                                    IsEnabled="False"
+                                    Click="OnFollowUpSendClick" />
+                        </Grid>
+                    </Border>
 
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
@@ -514,7 +563,7 @@
                         <Button x:Name="CopyButton"
                                 Style="{StaticResource FooterPillButtonStyle}"
                                 Content="Kopyala"
-                                MinWidth="74"
+                                MinWidth="68"
                                 Click="OnCopyClick" />
                     </StackPanel>
                 </Grid>

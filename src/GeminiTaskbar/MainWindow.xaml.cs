@@ -138,7 +138,6 @@ public partial class MainWindow : Window
         _popups = new PopupWindowCoordinator(_agyService, Dispatcher, _theme);
         _popups.SetPartnerBarHandle(_hwnd);
         _popups.OpenInGeminiAppRequested += prompt => _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
-        _popups.FocusInputRequested += FocusSearchInput;
         _popups.PreviewActionPromptRequested += OnPreviewActionPromptSelected;
         _popups.PreviewUrlActionRequested += (url, isTranslate) => _ = HandleUrlPreviewActionAsync(url, isTranslate);
         _popups.MultilineSubmitRequested += OnMultilineSubmitRequested;
@@ -463,7 +462,7 @@ public partial class MainWindow : Window
             snapshot.BarRect.Left + clampedWidth,
             anchorBottom);
 
-        bool rectChanged = _currentBarRect != coverRect;
+        bool heightChanged = _currentBarRect.Top != coverRect.Top;
         _currentBarRect = coverRect;
 
         var (leftDip, topDip, widthDip, heightDip) = OverlayLayoutCalculator.PixelsToDips(coverRect, snapshot.DpiScale);
@@ -489,7 +488,7 @@ public partial class MainWindow : Window
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
         }
 
-        if (rectChanged)
+        if (heightChanged)
         {
             _popups?.RepositionVisiblePopups(snapshot, _settings.OverlayGapPx, _currentBarRect, _settings.AnchorOverlayAboveBar);
         }
