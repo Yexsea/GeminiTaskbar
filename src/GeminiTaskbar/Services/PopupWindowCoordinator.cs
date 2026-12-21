@@ -23,6 +23,7 @@ internal sealed class PopupWindowCoordinator
     private MultilineInputWindow? _multilineWindow;
 
     public event Action<string>? OpenInGeminiAppRequested;
+    public event Action? OpenSettingsRequested;
     public event Action<string>? PreviewActionPromptRequested;
     public event Action<string, bool>? PreviewUrlActionRequested;
     public event Action<string, bool, bool>? MultilineSubmitRequested;
@@ -166,6 +167,8 @@ internal sealed class PopupWindowCoordinator
                 _quickAnswer?.HideAndCancel();
                 OpenInGeminiAppRequested?.Invoke(prompt);
             });
+        _quickAnswer.OpenSettingsRequested += () =>
+            _dispatcher.BeginInvoke(() => OpenSettingsRequested?.Invoke());
 
         return _quickAnswer;
     }

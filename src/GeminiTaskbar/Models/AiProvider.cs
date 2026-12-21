@@ -90,4 +90,17 @@ public static class AiProviderMetadata
             Color.FromRgb(0x34, 0xA8, 0x53),
             Color.FromRgb(0x42, 0x85, 0xF4))
     };
+
+    public static Color AccentColor(AiProvider p, bool isDarkSurface) => p switch
+    {
+        AiProvider.Claude => isDarkSurface
+            ? Color.FromRgb(0xE8, 0x8D, 0x67)
+            : Color.FromRgb(0xC2, 0x5A, 0x38),
+        AiProvider.ChatGpt => isDarkSurface
+            ? Color.FromRgb(0x34, 0xD3, 0x99)
+            : Color.FromRgb(0x0D, 0x8A, 0x6A),
+        _ => isDarkSurface
+            ? Color.FromRgb(0x8A, 0xB4, 0xF8)
+            : Color.FromRgb(0x1A, 0x73, 0xE8)
+    };
 }

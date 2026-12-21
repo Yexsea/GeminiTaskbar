@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -26,6 +27,8 @@ public partial class QuickAnswerWindow : Window
     private readonly List<ConversationTurn> _completedTurns = [];
     private readonly DispatcherTimer _copyResetTimer;
     private readonly DispatcherTimer _streamRenderTimer;
+    private readonly DispatcherTimer _elapsedTimer;
+    private readonly Stopwatch _turnStopwatch = new();
     private readonly Storyboard? _loadingStoryboard;
 
     private BarThemePalette _theme = ThemeService.Resolve("GeminiGlass");
@@ -39,11 +42,13 @@ public partial class QuickAnswerWindow : Window
     private long _dismissCheckGeneration;
     private bool _isHiding;
     private bool _isPinned;
+    private bool _wasManuallyDragged;
     private bool _allowClose;
     private bool _renderDirty;
     private DateTime _suppressOutsideDismissUntilUtc = DateTime.MinValue;
     private string? _conversationId;
     private string _currentPrompt = string.Empty;
+    private string _baseLoadingLabel = "Yanıt hazırlanıyor...";
     private AiProvider _currentProvider = AiProvider.Gemini;
     private string _currentModel = "gemini-4-hydrogen-low";
     private string _currentExePath = "agy";
@@ -56,6 +61,7 @@ public partial class QuickAnswerWindow : Window
         && (!string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt));
 
     public event Action<string>? OpenInGeminiAppRequested;
+    public event Action? OpenSettingsRequested;
 
     public QuickAnswerWindow(AgyClientService agyService)
     {
@@ -91,6 +97,27 @@ public partial class QuickAnswerWindow : Window
 
             _renderDirty = false;
             RenderConversationDocument(autoScrollIfNearBottom: true);
+        };
+
+        _elapsedTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(200)
+        };
+        _elapsedTimer.Tick += (_, _) =>
+        {
+            if (!_turnStopwatch.IsRunning || LoadingPanel.Visibility != Visibility.Visible)
+            {
+                _elapsedTimer.Stop();
+                return;
+            }
+
+            double elapsedSec = _turnStopwatch.Elapsed.TotalSeconds;
+            if (elapsedSec >= 0.8)
+            {
+                LoadingStatusText.Text = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{_baseLoadingLabel} ({elapsedSec:0.0} sn)");
+            }
         };
 
         SizeChanged += OnPopupSizeChanged;
@@ -150,6 +177,8 @@ public partial class QuickAnswerWindow : Window
         }
 
         UpdateProviderLogo();
+        ApplyProviderAccent();
+        UpdateFollowUpBorderAccent();
         UpdatePinVisual();
 
         if (_completedTurns.Count > 0 || _responseBuilder.Length > 0)
@@ -230,6 +259,8 @@ public partial class QuickAnswerWindow : Window
         ModelBadgeText.Text = FormatShortModelName(_currentModel);
         OpenInGeminiButton.Visibility = _currentProvider == AiProvider.Gemini ? Visibility.Visible : Visibility.Collapsed;
         UpdateProviderLogo();
+        ApplyProviderAccent();
+        UpdateFollowUpBorderAccent();
         ResetCopyFeedback();
 
         bool wasHidden = Visibility != Visibility.Visible || _isHiding;
@@ -290,6 +321,8 @@ public partial class QuickAnswerWindow : Window
         CancelActiveStream();
         StopLoadingIndicator();
         _streamRenderTimer.Stop();
+        _elapsedTimer.Stop();
+        _turnStopwatch.Reset();
         _copyResetTimer.Stop();
         CopyButton.Content = "Kopyala";
         StopButton.Visibility = Visibility.Collapsed;
@@ -297,6 +330,7 @@ public partial class QuickAnswerWindow : Window
         _conversationId = null;
         _completedTurns.Clear();
         _isPinned = false;
+        _wasManuallyDragged = false;
         UpdatePinVisual();
 
         if (Visibility != Visibility.Visible)
@@ -337,6 +371,8 @@ public partial class QuickAnswerWindow : Window
         FollowUpPlaceholderText.Visibility = Visibility.Visible;
         FollowUpSendButton.IsEnabled = false;
         ResponseViewer.Document = null;
+        ResponseMetaText.Text = string.Empty;
+        ResponseMetaText.Visibility = Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
         RootCard.BeginAnimation(OpacityProperty, null);
@@ -481,7 +517,11 @@ public partial class QuickAnswerWindow : Window
 
         CopyButton.IsEnabled = _completedTurns.Count > 0;
         StopButton.Visibility = Visibility.Visible;
-        LoadingStatusText.Text = "Yanıt hazırlanıyor...";
+        ResponseMetaText.Visibility = Visibility.Collapsed;
+        _baseLoadingLabel = "Yanıt hazırlanıyor...";
+        LoadingStatusText.Text = _baseLoadingLabel;
+        _turnStopwatch.Restart();
+        _elapsedTimer.Start();
         StartLoadingIndicator();
         ResponseScrollViewer.ScrollToEnd();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => ResponseScrollViewer.ScrollToEnd());
@@ -549,6 +589,7 @@ public partial class QuickAnswerWindow : Window
                     {
                         if (generation == _requestGeneration && !token.IsCancellationRequested && !string.IsNullOrWhiteSpace(status))
                         {
+                            _baseLoadingLabel = status;
                             LoadingStatusText.Text = status;
                         }
                     });
@@ -568,6 +609,8 @@ public partial class QuickAnswerWindow : Window
             StopLoadingIndicator();
             StopButton.Visibility = Visibility.Collapsed;
             _streamRenderTimer.Stop();
+            _elapsedTimer.Stop();
+            _turnStopwatch.Stop();
             _renderDirty = false;
 
             if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
@@ -587,6 +630,7 @@ public partial class QuickAnswerWindow : Window
             }
 
             RenderConversationDocument(autoScrollIfNearBottom: true);
+            UpdateResponseMetaBadge();
             CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;
         }
         catch (OperationCanceledException)
@@ -600,6 +644,8 @@ public partial class QuickAnswerWindow : Window
                 StopLoadingIndicator();
                 StopButton.Visibility = Visibility.Collapsed;
                 _streamRenderTimer.Stop();
+                _elapsedTimer.Stop();
+                _turnStopwatch.Stop();
                 ShowError($"Yanıt alınırken hata oluştu: {ex.Message}");
             }
         }
@@ -639,6 +685,11 @@ public partial class QuickAnswerWindow : Window
 
     private void ApplyAnchorPosition(TaskbarSnapshot? snapshot, int gapPx, PixelRect? liveBarRect, bool anchorAboveBar)
     {
+        if (_wasManuallyDragged)
+        {
+            return;
+        }
+
         double widthDip = ActualWidth > 1 ? ActualWidth : Width;
         double heightDip = ActualHeight > 1
             ? ActualHeight
@@ -813,6 +864,90 @@ public partial class QuickAnswerWindow : Window
         }
     }
 
+    private void ApplyProviderAccent()
+    {
+        Color accent = AiProviderMetadata.AccentColor(_currentProvider, _theme.IsDark);
+        Resources["AccentBrush"] = CreateFrozenBrush(0xFF, accent.R, accent.G, accent.B);
+        ModelBadgeBorder.Background = CreateFrozenBrush((byte)(_theme.IsDark ? 0x26 : 0x1A), accent.R, accent.G, accent.B);
+        ModelBadgeBorder.BorderBrush = CreateFrozenBrush((byte)(_theme.IsDark ? 0x48 : 0x44), accent.R, accent.G, accent.B);
+        FollowUpTextBox.SelectionBrush = CreateFrozenBrush(0x66, accent.R, accent.G, accent.B);
+    }
+
+    private void UpdateFollowUpBorderAccent()
+    {
+        if (FollowUpTextBox.IsKeyboardFocusWithin)
+        {
+            Color accent = AiProviderMetadata.AccentColor(_currentProvider, _theme.IsDark);
+            FollowUpInputBorder.BorderBrush = CreateFrozenBrush((byte)(_theme.IsDark ? 0x99 : 0xA8), accent.R, accent.G, accent.B);
+        }
+        else
+        {
+            FollowUpInputBorder.BorderBrush = _theme.PopupChipBorder;
+        }
+    }
+
+    private void UpdateResponseMetaBadge()
+    {
+        double elapsedSec = _turnStopwatch.Elapsed.TotalSeconds;
+        int totalTurns = _completedTurns.Count + (_responseBuilder.Length > 0 ? 1 : 0);
+        if (totalTurns <= 0 && elapsedSec <= 0)
+        {
+            ResponseMetaText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ResponseMetaText.Text = totalTurns > 1
+            ? string.Create(CultureInfo.InvariantCulture, $"{totalTurns} tur • {elapsedSec:0.0} sn")
+            : string.Create(CultureInfo.InvariantCulture, $"{elapsedSec:0.0} sn");
+        ResponseMetaText.Visibility = Visibility.Visible;
+    }
+
+    private void OnFollowUpFocusChanged(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        UpdateFollowUpBorderAccent();
+    }
+
+    private void OnHeaderMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != System.Windows.Input.MouseButton.Left ||
+            e.ButtonState != System.Windows.Input.MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        // Ignore clicks on header buttons so button actions are never hijacked by DragMove.
+        for (DependencyObject? current = e.OriginalSource as DependencyObject;
+             current is not null;
+             current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is System.Windows.Controls.Primitives.ButtonBase)
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            if (!_isPinned)
+            {
+                _isPinned = true;
+                UpdatePinVisual();
+            }
+
+            _wasManuallyDragged = true;
+            DragMove();
+        }
+        catch (InvalidOperationException)
+        {
+            // Ignore if mouse button was released before DragMove started.
+        }
+    }
+
+    private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
+    {
+        OpenSettingsRequested?.Invoke();
+    }
+
     private void UpdatePinVisual()
     {
         PinButton.Opacity = _isPinned ? 1.0 : 0.62;
@@ -890,7 +1025,10 @@ public partial class QuickAnswerWindow : Window
         CancelActiveStream();
         StopLoadingIndicator();
         _streamRenderTimer.Stop();
+        _elapsedTimer.Stop();
+        _turnStopwatch.Reset();
         StopButton.Visibility = Visibility.Collapsed;
+        ResponseMetaText.Visibility = Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
 
@@ -975,6 +1113,8 @@ public partial class QuickAnswerWindow : Window
         CancelActiveStream();
         StopLoadingIndicator();
         _streamRenderTimer.Stop();
+        _elapsedTimer.Stop();
+        _turnStopwatch.Stop();
         StopButton.Visibility = Visibility.Collapsed;
         if (_renderDirty)
         {
@@ -1011,7 +1151,18 @@ public partial class QuickAnswerWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Escape)
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        var modifiers = System.Windows.Input.Keyboard.Modifiers;
+
+        if (key == System.Windows.Input.Key.C &&
+            modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            OnCopyClick(sender, e);
+            return;
+        }
+
+        if (key == System.Windows.Input.Key.Escape)
         {
             e.Handled = true;
 
@@ -1044,6 +1195,8 @@ public partial class QuickAnswerWindow : Window
         CancelActiveStream();
         StopLoadingIndicator();
         _streamRenderTimer.Stop();
+        _elapsedTimer.Stop();
+        _turnStopwatch.Reset();
         _copyResetTimer.Stop();
     }
 
@@ -1061,7 +1214,7 @@ public partial class QuickAnswerWindow : Window
             return trimmed;
         }
 
-        // Handle GPT / OpenAI family cleanly: e.g. "gpt-5.1-codex-mini" -> "GPT-5.1 Mini"
+        // Handle GPT / ChatGPT family cleanly: e.g. "gpt-5.1-codex-mini" -> "GPT-5.1 Mini"
         if (string.Equals(parts[0], "gpt", StringComparison.OrdinalIgnoreCase) && parts.Length >= 2)
         {
             string version = parts[1];

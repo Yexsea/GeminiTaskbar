@@ -166,13 +166,19 @@ public sealed partial class AgyClientService : IDisposable
         if (session is null)
         {
             ExecutableCache.TryRemove(cacheKey, out _);
-            string detail = lastStartException?.Message ?? $"{cliName} yürütülebilir dosyası bulunamadı.";
+            bool notFound = lastStartException is FileNotFoundException
+                || (lastStartException is Win32Exception win32 && win32.NativeErrorCode is 2 or 3);
+
+            string friendlyError = notFound
+                ? $"'{cliName}' CLI aracı bu bilgisayarda bulunamadı. Sağ tık → Sağlayıcı menüsünden kurulu başka bir CLI seçebilir, Ayarlar'dan özel yol belirleyebilir veya Alt+Enter ile Gemini uygulamasını kullanabilirsiniz."
+                : $"{cliName} başlatılamadı: {lastStartException?.Message ?? "Yürütülebilir dosya çalıştırılamadı."}";
+
             return new AgyStreamChunk(
                 null,
                 currentConversationId,
                 true,
                 null,
-                $"{cliName} başlatılamadı: {detail}");
+                friendlyError);
         }
 
         if (!string.IsNullOrWhiteSpace(resolvedCandidate))

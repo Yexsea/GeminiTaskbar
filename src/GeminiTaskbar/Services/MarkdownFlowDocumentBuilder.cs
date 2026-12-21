@@ -23,6 +23,8 @@ public enum MarkdownBlockKind
     Heading,
     BulletListItem,
     NumberedListItem,
+    Blockquote,
+    HorizontalRule,
     CodeBlock
 }
 
@@ -47,6 +49,7 @@ public static partial class MarkdownFlowDocumentBuilder
         string[] lines = normalized.Split('\n');
 
         var paragraphBuffer = new StringBuilder();
+        var quoteBuffer = new StringBuilder();
         var codeBuffer = new StringBuilder();
         bool inCodeFence = false;
         string? codeLang = null;
@@ -62,6 +65,23 @@ public static partial class MarkdownFlowDocumentBuilder
             paragraphBuffer.Clear();
         }
 
+        void FlushQuote()
+        {
+            if (quoteBuffer.Length == 0)
+            {
+                return;
+            }
+
+            blocks.Add(new MarkdownBlock(MarkdownBlockKind.Blockquote, quoteBuffer.ToString().TrimEnd()));
+            quoteBuffer.Clear();
+        }
+
+        void FlushTextBuffers()
+        {
+            FlushParagraph();
+            FlushQuote();
+        }
+
         for (int i = 0; i < lines.Length; i++)
         {
             string line = lines[i];
@@ -71,7 +91,7 @@ public static partial class MarkdownFlowDocumentBuilder
             {
                 if (!inCodeFence)
                 {
-                    FlushParagraph();
+                    FlushTextBuffers();
                     inCodeFence = true;
                     codeLang = trimmedStart.Length > 3 ? trimmedStart[3..].Trim() : string.Empty;
                     codeBuffer.Clear();
@@ -103,14 +123,14 @@ public static partial class MarkdownFlowDocumentBuilder
 
             if (string.IsNullOrWhiteSpace(line))
             {
-                FlushParagraph();
+                FlushTextBuffers();
                 continue;
             }
 
             Match headingMatch = HeadingRegex().Match(trimmedStart);
             if (headingMatch.Success)
             {
-                FlushParagraph();
+                FlushTextBuffers();
                 int level = headingMatch.Groups[1].Value.Length;
                 blocks.Add(new MarkdownBlock(
                     MarkdownBlockKind.Heading,
@@ -119,10 +139,30 @@ public static partial class MarkdownFlowDocumentBuilder
                 continue;
             }
 
+            if (HorizontalRuleRegex().IsMatch(trimmedStart))
+            {
+                FlushTextBuffers();
+                blocks.Add(new MarkdownBlock(MarkdownBlockKind.HorizontalRule, string.Empty));
+                continue;
+            }
+
+            Match quoteMatch = BlockquoteRegex().Match(trimmedStart);
+            if (quoteMatch.Success)
+            {
+                FlushParagraph();
+                if (quoteBuffer.Length > 0)
+                {
+                    quoteBuffer.Append('\n');
+                }
+
+                quoteBuffer.Append(quoteMatch.Groups[1].Value.Trim());
+                continue;
+            }
+
             Match bulletMatch = BulletRegex().Match(trimmedStart);
             if (bulletMatch.Success)
             {
-                FlushParagraph();
+                FlushTextBuffers();
                 blocks.Add(new MarkdownBlock(MarkdownBlockKind.BulletListItem, bulletMatch.Groups[1].Value.Trim()));
                 continue;
             }
@@ -130,7 +170,7 @@ public static partial class MarkdownFlowDocumentBuilder
             Match numberedMatch = NumberedRegex().Match(trimmedStart);
             if (numberedMatch.Success)
             {
-                FlushParagraph();
+                FlushTextBuffers();
                 blocks.Add(new MarkdownBlock(
                     MarkdownBlockKind.NumberedListItem,
                     numberedMatch.Groups[2].Value.Trim(),
@@ -138,6 +178,7 @@ public static partial class MarkdownFlowDocumentBuilder
                 continue;
             }
 
+            FlushQuote();
             if (paragraphBuffer.Length > 0)
             {
                 paragraphBuffer.Append('\n');
@@ -155,7 +196,7 @@ public static partial class MarkdownFlowDocumentBuilder
         }
         else
         {
-            FlushParagraph();
+            FlushTextBuffers();
         }
 
         return blocks;
@@ -179,9 +220,20 @@ public static partial class MarkdownFlowDocumentBuilder
         {
             ConversationTurn turn = turns[t];
 
-            // Show prompt chip for every turn in multi-turn history (or single turn if multiple exist).
+            // Show subtle turn divider + prompt chip for every turn in multi-turn history.
             if (turns.Count > 1 && !string.IsNullOrWhiteSpace(turn.UserPrompt))
             {
+                if (t > 0)
+                {
+                    var turnRule = new Border
+                    {
+                        Height = 1,
+                        Background = palette.PopupDivider,
+                        Margin = new Thickness(0, 8, 0, 8)
+                    };
+                    doc.Blocks.Add(new BlockUIContainer(turnRule) { Margin = new Thickness(0) });
+                }
+
                 var chipBorder = new Border
                 {
                     Background = palette.PopupChipBackground,
@@ -189,7 +241,7 @@ public static partial class MarkdownFlowDocumentBuilder
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(9),
                     Padding = new Thickness(9, 5, 9, 5),
-                    Margin = new Thickness(0, t == 0 ? 0 : 10, 0, 6),
+                    Margin = new Thickness(0, 0, 0, 6),
                     Child = new TextBlock
                     {
                         Text = turn.UserPrompt,
@@ -265,6 +317,44 @@ public static partial class MarkdownFlowDocumentBuilder
                     para.Inlines.Add(new Run($"{block.Language}. ") { Foreground = palette.PopupAccentBrush, FontWeight = FontWeights.SemiBold });
                     AppendInlines(para.Inlines, block.Content, palette);
                     doc.Blocks.Add(para);
+                    break;
+                }
+
+                case MarkdownBlockKind.Blockquote:
+                {
+                    var quoteText = new TextBlock
+                    {
+                        FontFamily = BodyFont,
+                        FontSize = 13.0,
+                        FontStyle = FontStyles.Italic,
+                        Foreground = palette.PopupSecondaryText,
+                        TextWrapping = TextWrapping.Wrap
+                    };
+                    AppendInlines(quoteText.Inlines, block.Content, palette);
+
+                    var quoteBorder = new Border
+                    {
+                        BorderBrush = palette.PopupAccentBrush,
+                        BorderThickness = new Thickness(3, 0, 0, 0),
+                        Background = palette.PopupChipBackground,
+                        CornerRadius = new CornerRadius(0, 6, 6, 0),
+                        Padding = new Thickness(9, 5, 8, 5),
+                        Margin = new Thickness(0, 4, 0, 6),
+                        Child = quoteText
+                    };
+                    doc.Blocks.Add(new BlockUIContainer(quoteBorder) { Margin = new Thickness(0) });
+                    break;
+                }
+
+                case MarkdownBlockKind.HorizontalRule:
+                {
+                    var rule = new Border
+                    {
+                        Height = 1,
+                        Background = palette.PopupDivider,
+                        Margin = new Thickness(0, 6, 0, 6)
+                    };
+                    doc.Blocks.Add(new BlockUIContainer(rule) { Margin = new Thickness(0) });
                     break;
                 }
 
@@ -436,6 +526,14 @@ public static partial class MarkdownFlowDocumentBuilder
                     Foreground = palette.PopupAccentBrush
                 });
             }
+            else if (match.Groups["strike"].Success)
+            {
+                inlines.Add(new Run(match.Groups["strike"].Value)
+                {
+                    TextDecorations = TextDecorations.Strikethrough,
+                    Foreground = palette.PopupMutedText
+                });
+            }
             else if (match.Groups["bold"].Success)
             {
                 inlines.Add(new Run(match.Groups["bold"].Value) { FontWeight = FontWeights.SemiBold });
@@ -486,12 +584,18 @@ public static partial class MarkdownFlowDocumentBuilder
     [GeneratedRegex(@"^(#{1,3})\s+(.+)$")]
     private static partial Regex HeadingRegex();
 
+    [GeneratedRegex(@"^([-*_]){3,}\s*$")]
+    private static partial Regex HorizontalRuleRegex();
+
+    [GeneratedRegex(@"^>\s?(.*)$")]
+    private static partial Regex BlockquoteRegex();
+
     [GeneratedRegex(@"^[-*•]\s+(.+)$")]
     private static partial Regex BulletRegex();
 
     [GeneratedRegex(@"^(\d{1,3})[.)]\s+(.+)$")]
     private static partial Regex NumberedRegex();
 
-    [GeneratedRegex(@"`(?<code>[^`\n]+)`|\*\*(?<bold>[^*\n]+)\*\*|\*(?<italic>[^*\n]+)\*|\[(?<linkText>[^\]\n]+)\]\((?<linkUrl>https?://[^\s)\n]+)\)")]
+    [GeneratedRegex(@"`(?<code>[^`\n]+)`|~~(?<strike>[^~\n]+)~~|\*\*(?<bold>[^*\n]+)\*\*|\*(?<italic>[^*\n]+)\*|\[(?<linkText>[^\]\n]+)\]\((?<linkUrl>https?://[^\s)\n]+)\)")]
     private static partial Regex InlineTokenRegex();
 }

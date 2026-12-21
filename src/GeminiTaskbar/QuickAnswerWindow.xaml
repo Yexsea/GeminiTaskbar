@@ -294,8 +294,12 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Header -->
-                <Grid Grid.Row="0" Margin="14,10,10,8">
+                <!-- Header (draggable when clicking empty space; automatically pins card if dragged) -->
+                <Grid x:Name="HeaderGrid"
+                      Grid.Row="0"
+                      Margin="14,10,10,8"
+                      Background="Transparent"
+                      MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -333,6 +337,14 @@
                                        FontWeight="Medium"
                                        Foreground="{DynamicResource AccentBrush}" />
                         </Border>
+                        <TextBlock x:Name="ResponseMetaText"
+                                   Text=""
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="7,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1"
@@ -479,7 +491,12 @@
                                     <Button x:Name="ErrorTerminalButton"
                                             Style="{StaticResource HeaderActionButtonStyle}"
                                             Content="&gt;_ Terminalde Aç"
+                                            Margin="0,0,6,0"
                                             Click="OnOpenInTerminalClick" />
+                                    <Button x:Name="ErrorSettingsButton"
+                                            Style="{StaticResource HeaderActionButtonStyle}"
+                                            Content="Ayarlar"
+                                            Click="OnOpenSettingsClick" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -539,6 +556,8 @@
                                      VerticalScrollBarVisibility="Auto"
                                      HorizontalScrollBarVisibility="Disabled"
                                      Padding="1,2"
+                                     GotKeyboardFocus="OnFollowUpFocusChanged"
+                                     LostKeyboardFocus="OnFollowUpFocusChanged"
                                      TextChanged="OnFollowUpTextChanged"
                                      PreviewKeyDown="OnFollowUpPreviewKeyDown" />
 
