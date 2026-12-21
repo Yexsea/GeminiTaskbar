@@ -3,6 +3,8 @@ bin/
 obj/
 publish/
 out/
+installer/staging/
+installer/dist/
 *.dll
 *.exe
 *.pdb
@@ -28,6 +30,8 @@ settings.json
 stderr.txt
 *.log
 *.tmp
+sistem_kaynaklari.txt
+proje_haritasi.txt
 
 # OS generated files
 Thumbs.db
