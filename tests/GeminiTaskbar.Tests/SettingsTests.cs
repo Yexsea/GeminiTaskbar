@@ -50,7 +50,7 @@ public sealed class SettingsTests : IDisposable
     {
         var settings = new AppSettings
         {
-            DisplayDurationMs = 99999,
+            DisplayDurationMs = 999999,
             CharDropDelayMs = 500,
             CharTypeDelayMs = 400,
             OverlayGapPx = 250
@@ -58,9 +58,9 @@ public sealed class SettingsTests : IDisposable
 
         settings.Normalize();
 
-        Assert.Equal(30000, settings.DisplayDurationMs);
-        Assert.Equal(120, settings.CharDropDelayMs);
-        Assert.Equal(150, settings.CharTypeDelayMs);
+        Assert.Equal(600000, settings.DisplayDurationMs);
+        Assert.Equal(150, settings.CharDropDelayMs);
+        Assert.Equal(180, settings.CharTypeDelayMs);
         Assert.Equal(64, settings.OverlayGapPx);
     }
 
@@ -219,9 +219,9 @@ public sealed class SettingsTests : IDisposable
         AppSettings loaded = service.Load();
 
         Assert.Equal(AppSettings.CreateDefaultPlaceholders(), loaded.Placeholders);
-        Assert.Equal(3800, loaded.DisplayDurationMs);
-        Assert.Equal(28, loaded.CharDropDelayMs);
-        Assert.Equal(42, loaded.CharTypeDelayMs);
+        Assert.Equal(150000, loaded.DisplayDurationMs);
+        Assert.Equal(45, loaded.CharDropDelayMs);
+        Assert.Equal(65, loaded.CharTypeDelayMs);
         Assert.Equal(8, loaded.OverlayGapPx);
         Assert.Equal(AppSettings.GetDefaultGeminiExePath(), loaded.GeminiExePath);
     }
@@ -236,9 +236,9 @@ public sealed class SettingsTests : IDisposable
         AppSettings loaded = service.Load();
 
         Assert.Equal(AppSettings.CreateDefaultPlaceholders(), loaded.Placeholders);
-        Assert.Equal(3800, loaded.DisplayDurationMs);
-        Assert.Equal(28, loaded.CharDropDelayMs);
-        Assert.Equal(42, loaded.CharTypeDelayMs);
+        Assert.Equal(150000, loaded.DisplayDurationMs);
+        Assert.Equal(45, loaded.CharDropDelayMs);
+        Assert.Equal(65, loaded.CharTypeDelayMs);
         Assert.Equal(8, loaded.OverlayGapPx);
         Assert.Equal(AppSettings.GetDefaultGeminiExePath(), loaded.GeminiExePath);
     }
