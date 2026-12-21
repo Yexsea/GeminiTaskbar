@@ -42,9 +42,17 @@ internal static class NativeMethods
     public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_DPICHANGED = 0x02E0;
+    public const int WM_HOTKEY = 0x0312;
+
+    public const uint MOD_ALT = 0x0001;
+    public const uint MOD_CONTROL = 0x0002;
+    public const uint MOD_SHIFT = 0x0004;
+    public const uint MOD_WIN = 0x0008;
+    public const uint MOD_NOREPEAT = 0x4000;
 
     public const uint INPUT_KEYBOARD = 1;
     public const uint INPUT_MOUSE = 0;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     public const uint MOUSEEVENTF_LEFTUP = 0x0004;
@@ -53,6 +61,9 @@ internal static class NativeMethods
     public const ushort VK_SHIFT = 0x10;
     public const ushort VK_CONTROL = 0x11;
     public const ushort VK_MENU = 0x12; // Alt
+    public const ushort VK_SPACE = 0x20;
+    public const ushort VK_LWIN = 0x5B;
+    public const ushort VK_RWIN = 0x5C;
     public const ushort VK_LCONTROL = 0xA2;
     public const ushort VK_RCONTROL = 0xA3;
     public const ushort VK_LMENU = 0xA4;
@@ -60,6 +71,7 @@ internal static class NativeMethods
     public const ushort VK_LSHIFT = 0xA0;
     public const ushort VK_RSHIFT = 0xA1;
     public const ushort VK_G = 0x47;
+    public const ushort VK_H = 0x48;
     public const ushort VK_D = 0x44;
     public const ushort VK_V = 0x56;
     public const ushort VK_A = 0x41;
@@ -76,6 +88,13 @@ internal static class NativeMethods
         int idChild,
         uint dwEventThread,
         uint dwmsEventTime);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
@@ -177,7 +196,7 @@ internal static class NativeMethods
 
         IntPtr cur = GetWindow(targetWindow, GW_HWNDPREV);
         int safety = 0;
-        while (cur != IntPtr.Zero && safety++ < 256)
+        while (cur != IntPtr.Zero && safety++ < 2048)
         {
             if (cur == candidateAbove)
             {
@@ -221,16 +240,16 @@ internal static class NativeMethods
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowLongPtr", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowLong", SetLastError = true)]
     private static extern IntPtr GetWindowLong32(IntPtr hWnd, int nIndex);
 
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetWindowLongPtr", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetWindowLong", SetLastError = true)]
     private static extern IntPtr SetWindowLong32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     public static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) =>
@@ -278,6 +297,36 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    public static bool IsCursorInsideWindow(IntPtr hWnd, int marginPx = 0)
+    {
+        if (hWnd == IntPtr.Zero || !IsWindowVisible(hWnd))
+        {
+            return false;
+        }
+
+        if (!GetCursorPos(out POINT pt) || !GetWindowRect(hWnd, out RECT rect))
+        {
+            return false;
+        }
+
+        return pt.X >= rect.Left - marginPx
+            && pt.X <= rect.Right + marginPx
+            && pt.Y >= rect.Top - marginPx
+            && pt.Y <= rect.Bottom + marginPx;
+    }
 
     public static string GetWindowClassName(IntPtr hWnd)
     {
@@ -343,16 +392,25 @@ internal static class NativeMethods
         _ = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
-    private static INPUT CreateKeyInput(ushort vk, bool keyUp) => new()
+    private static INPUT CreateKeyInput(ushort vk, bool keyUp)
     {
-        type = INPUT_KEYBOARD,
-        U = new InputUnion
+        uint flags = keyUp ? KEYEVENTF_KEYUP : 0;
+        if (vk is VK_LWIN or VK_RWIN)
         {
-            ki = new KEYBDINPUT
-            {
-                wVk = vk,
-                dwFlags = keyUp ? KEYEVENTF_KEYUP : 0
-            }
+            flags |= KEYEVENTF_EXTENDEDKEY;
         }
-    };
+
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    dwFlags = flags
+                }
+            }
+        };
+    }
 }

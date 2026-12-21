@@ -7,7 +7,9 @@ namespace GeminiTaskbar;
 
 public partial class App : System.Windows.Application
 {
-    private const string SingleInstanceMutexName = @"Global\Yakishi_GeminiTaskbar_SingleInstance";
+    private const string SingleInstanceMutexName = @"Local\Yakishi_GeminiTaskbar_SingleInstance";
+    private const long MaxLogSizeBytes = 512 * 1024;
+    private static readonly object LogLock = new();
 
     private Mutex? _singleInstanceMutex;
     private TaskbarSearchSlotService? _searchSlotService;
@@ -17,6 +19,7 @@ public partial class App : System.Windows.Application
     {
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        SessionEnding += OnSessionEnding;
 
         base.OnStartup(e);
 
@@ -45,10 +48,20 @@ public partial class App : System.Windows.Application
 
         if (firstRun)
         {
+            // Respect the installer's startup checkbox choice instead of overriding it on first run.
+            bool alreadyConfiguredByInstaller = startupService.HasAnyRegistration();
+            if (alreadyConfiguredByInstaller)
+            {
+                settings.StartWithWindows = startupService.IsEnabled();
+            }
+            else
+            {
+                settings.StartWithWindows = false;
+            }
+
             settingsService.Save(settings);
         }
-
-        if (settings.StartWithWindows)
+        else if (settings.StartWithWindows)
         {
             startupService.SetEnabled(true);
         }
@@ -65,6 +78,12 @@ public partial class App : System.Windows.Application
         _mainWindow.Show();
 
         LogEvent("GeminiTaskbar initialized.");
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        LogEvent($"Session ending ({e.ReasonSessionEnding}); shutting down cleanly.");
+        _mainWindow?.RequestGracefulShutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -95,17 +114,27 @@ public partial class App : System.Windows.Application
         LogEvent($"Domain exception (terminating={e.IsTerminating}): {e.ExceptionObject}");
     }
 
-    private static void LogEvent(string message)
+    internal static void LogEvent(string message)
     {
         try
         {
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Yakishi",
-                "GeminiTaskbar");
-            Directory.CreateDirectory(dir);
-            string logPath = Path.Combine(dir, "app.log");
-            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+            lock (LogLock)
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Yakishi",
+                    "GeminiTaskbar");
+                Directory.CreateDirectory(dir);
+                string logPath = Path.Combine(dir, "app.log");
+
+                if (File.Exists(logPath) && new FileInfo(logPath).Length >= MaxLogSizeBytes)
+                {
+                    string oldLogPath = Path.Combine(dir, "app.old.log");
+                    File.Move(logPath, oldLogPath, overwrite: true);
+                }
+
+                File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+            }
         }
         catch
         {

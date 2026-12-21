@@ -14,6 +14,11 @@ public sealed class GeminiAutomationService
 {
     private const string OverlayWindowClass = "Chrome_WidgetWin_1";
     private const string OverlayWindowTitle = "Google Gemini";
+    private const ushort VK_LWIN = 0x5B;
+    private const ushort VK_RWIN = 0x5C;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     private readonly SemaphoreSlim _deliveryLock = new(1, 1);
 
@@ -54,7 +59,7 @@ public sealed class GeminiAutomationService
             {
                 if (editorElement is not null)
                 {
-                    FocusAutomationElement(editorElement);
+                    await Task.Run(() => FocusAutomationElement(editorElement), cancellationToken);
                 }
                 return new GeminiDeliveryResult(true);
             }
@@ -77,7 +82,7 @@ public sealed class GeminiAutomationService
             FocusWindowReliably(overlayHwnd);
             if (editorElement is not null)
             {
-                FocusAutomationElement(editorElement);
+                await Task.Run(() => FocusAutomationElement(editorElement), cancellationToken);
                 await Task.Delay(60, cancellationToken);
             }
             else
@@ -178,7 +183,7 @@ public sealed class GeminiAutomationService
 
     private static async Task<IntPtr> EnsureOverlayVisibleAsync(AppSettings settings, CancellationToken ct)
     {
-        var overlayHwnd = FindOverlayWindow();
+        var overlayHwnd = await Task.Run(FindOverlayWindow, ct);
 
         if (overlayHwnd == IntPtr.Zero)
         {
@@ -191,7 +196,7 @@ public sealed class GeminiAutomationService
             while (DateTime.UtcNow < launchDeadline && !ct.IsCancellationRequested)
             {
                 await Task.Delay(200, ct);
-                overlayHwnd = FindOverlayWindow();
+                overlayHwnd = await Task.Run(FindOverlayWindow, ct);
                 if (overlayHwnd != IntPtr.Zero) break;
             }
 
@@ -225,7 +230,7 @@ public sealed class GeminiAutomationService
                 await Task.Delay(45, ct);
                 if (overlayHwnd == IntPtr.Zero || !NativeMethods.IsWindow(overlayHwnd))
                 {
-                    overlayHwnd = FindOverlayWindow();
+                    overlayHwnd = await Task.Run(FindOverlayWindow, ct);
                 }
 
                 if (overlayHwnd != IntPtr.Zero && NativeMethods.IsWindowVisible(overlayHwnd))
@@ -337,12 +342,12 @@ public sealed class GeminiAutomationService
     {
         var deadline = DateTime.UtcNow + timeout;
 
-        // First touch wakes Chromium accessibility tree
-        _ = TryGetOverlayRoot(overlayHwnd);
+        // First touch wakes Chromium accessibility tree off the UI thread
+        await Task.Run(() => TryGetOverlayRoot(overlayHwnd), ct);
 
         while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
         {
-            var editor = FindPromptEditor(overlayHwnd);
+            var editor = await Task.Run(() => FindPromptEditor(overlayHwnd), ct);
             if (editor is not null)
             {
                 return editor;
@@ -416,79 +421,88 @@ public sealed class GeminiAutomationService
     {
         try
         {
-            var root = AutomationElement.FromHandle(overlayHwnd);
-            if (root is null) return false;
-
-            if (!NativeMethods.GetWindowRect(overlayHwnd, out var overlayRect))
+            bool triggered = await Task.Run(() =>
             {
-                return false;
-            }
+                var root = AutomationElement.FromHandle(overlayHwnd);
+                if (root is null) return false;
 
-            var btnCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
-            var buttons = root.FindAll(TreeScope.Descendants, btnCond);
-
-            AutomationElement? newChatButton = null;
-            AutomationElement? headerCandidate = null;
-            int headerTopLimit = overlayRect.Top + 72;
-
-            foreach (AutomationElement btn in buttons)
-            {
-                try
+                if (!NativeMethods.GetWindowRect(overlayHwnd, out var overlayRect))
                 {
-                    var cur = btn.Current;
-                    if (!cur.IsEnabled) continue;
+                    return false;
+                }
 
-                    var r = cur.BoundingRectangle;
-                    if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width <= 0) continue;
+                var btnCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+                var buttons = root.FindAll(TreeScope.Descendants, btnCond);
 
-                    string name = cur.Name ?? string.Empty;
-                    string cls = cur.ClassName ?? string.Empty;
+                AutomationElement? newChatButton = null;
+                AutomationElement? headerCandidate = null;
+                int headerTopLimit = overlayRect.Top + 72;
 
-                    if (name.Contains("Yeni sohbet", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("New chat", StringComparison.OrdinalIgnoreCase) ||
-                        cls.Contains("new-chat", StringComparison.OrdinalIgnoreCase) ||
-                        cls.Contains("reset-chat", StringComparison.OrdinalIgnoreCase))
+                foreach (AutomationElement btn in buttons)
+                {
+                    try
                     {
-                        newChatButton = btn;
-                        break;
+                        var cur = btn.Current;
+                        if (!cur.IsEnabled) continue;
+
+                        var r = cur.BoundingRectangle;
+                        if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width <= 0) continue;
+
+                        string name = cur.Name ?? string.Empty;
+                        string cls = cur.ClassName ?? string.Empty;
+
+                        if (name.Contains("Yeni sohbet", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("New chat", StringComparison.OrdinalIgnoreCase) ||
+                            cls.Contains("new-chat", StringComparison.OrdinalIgnoreCase) ||
+                            cls.Contains("reset-chat", StringComparison.OrdinalIgnoreCase))
+                        {
+                            newChatButton = btn;
+                            break;
+                        }
+
+                        // Fallback heuristic for localized header compose button (top-right, immediately left of Expand)
+                        if (r.Top >= overlayRect.Top && r.Bottom <= headerTopLimit &&
+                            r.Left > overlayRect.Left + (overlayRect.Right - overlayRect.Left) * 0.65 &&
+                            r.Right < overlayRect.Right - 42 &&
+                            !name.Contains("Kapat", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Contains("Close", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Contains("Genişlet", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Contains("Expand", StringComparison.OrdinalIgnoreCase))
+                        {
+                            headerCandidate ??= btn;
+                        }
                     }
-
-                    // Fallback heuristic for localized header compose button (top-right, immediately left of Expand)
-                    if (r.Top >= overlayRect.Top && r.Bottom <= headerTopLimit &&
-                        r.Left > overlayRect.Left + (overlayRect.Right - overlayRect.Left) * 0.65 &&
-                        r.Right < overlayRect.Right - 42 &&
-                        !name.Contains("Kapat", StringComparison.OrdinalIgnoreCase) &&
-                        !name.Contains("Close", StringComparison.OrdinalIgnoreCase) &&
-                        !name.Contains("Genişlet", StringComparison.OrdinalIgnoreCase) &&
-                        !name.Contains("Expand", StringComparison.OrdinalIgnoreCase))
+                    catch
                     {
-                        headerCandidate ??= btn;
+                        // Skip stale element
                     }
                 }
-                catch
+
+                var target = newChatButton ?? headerCandidate;
+                if (target is null)
                 {
-                    // Skip stale element
+                    return false;
                 }
-            }
 
-            var target = newChatButton ?? headerCandidate;
-            if (target is null)
-            {
+                if (target.TryGetCurrentPattern(InvokePattern.Pattern, out var patternObj) &&
+                    patternObj is InvokePattern invokePattern)
+                {
+                    invokePattern.Invoke();
+                    return true;
+                }
+
+                var tr = target.Current.BoundingRectangle;
+                if (!tr.IsEmpty && tr.Width > 0 && tr.Height > 0)
+                {
+                    NativeMethods.LeftClickAt((int)(tr.Left + tr.Width / 2), (int)(tr.Top + tr.Height / 2));
+                    return true;
+                }
+
                 return false;
-            }
+            }, ct);
 
-            if (target.TryGetCurrentPattern(InvokePattern.Pattern, out var patternObj) &&
-                patternObj is InvokePattern invokePattern)
+            if (triggered)
             {
-                invokePattern.Invoke();
-                await Task.Delay(80, ct);
-                return true;
-            }
-
-            var tr = target.Current.BoundingRectangle;
-            if (!tr.IsEmpty && tr.Width > 0 && tr.Height > 0)
-            {
-                NativeMethods.LeftClickAt((int)(tr.Left + tr.Width / 2), (int)(tr.Top + tr.Height / 2));
                 await Task.Delay(80, ct);
                 return true;
             }
@@ -554,7 +568,11 @@ public sealed class GeminiAutomationService
                 NativeMethods.IsKeyDown(NativeMethods.VK_MENU) ||
                 NativeMethods.IsKeyDown(NativeMethods.VK_LMENU) ||
                 NativeMethods.IsKeyDown(NativeMethods.VK_RMENU) ||
-                NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
+                NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT) ||
+                NativeMethods.IsKeyDown(NativeMethods.VK_LSHIFT) ||
+                NativeMethods.IsKeyDown(NativeMethods.VK_RSHIFT) ||
+                NativeMethods.IsKeyDown(VK_LWIN) ||
+                NativeMethods.IsKeyDown(VK_RWIN);
 
             if (!anyDown) return;
             await Task.Delay(25, ct);
@@ -564,7 +582,11 @@ public sealed class GeminiAutomationService
     private static async Task PasteAndSubmitPreservingClipboardAsync(string prompt, CancellationToken ct)
     {
         string? backupText = null;
+        System.Windows.DataObject? backupDataObject = null;
         bool hadText = false;
+        bool hadNonText = false;
+        bool hadUnreadableNonText = false;
+        uint seqBefore = GetClipboardSequenceNumber();
 
         await RunOnStaAsync(() =>
         {
@@ -575,10 +597,48 @@ public sealed class GeminiAutomationService
                     backupText = Clipboard.GetText();
                     hadText = true;
                 }
+                else
+                {
+                    IDataObject? existing = Clipboard.GetDataObject();
+                    var formats = existing?.GetFormats(autoConvert: false);
+                    if (existing is not null && formats is { Length: > 0 })
+                    {
+                        var snapshot = new System.Windows.DataObject();
+                        int copiedCount = 0;
+                        foreach (var format in formats)
+                        {
+                            if (string.IsNullOrEmpty(format)) continue;
+                            try
+                            {
+                                var data = existing.GetData(format, autoConvert: false);
+                                if (data is not null)
+                                {
+                                    snapshot.SetData(format, data, autoConvert: false);
+                                    copiedCount++;
+                                }
+                            }
+                            catch
+                            {
+                                // Skip formats that cannot be copied out-of-process
+                            }
+                        }
+
+                        if (copiedCount > 0)
+                        {
+                            backupDataObject = snapshot;
+                            hadNonText = true;
+                        }
+                        else
+                        {
+                            hadUnreadableNonText = true;
+                        }
+                    }
+                }
             }
             catch
             {
-                // Ignore transient clipboard lock on backup
+                // Avoid blindly clearing clipboard if backup could not be inspected
+                hadUnreadableNonText = true;
             }
         });
 
@@ -588,43 +648,54 @@ public sealed class GeminiAutomationService
             throw new InvalidOperationException("Pano erişimi sağlanamadı.");
         }
 
+        uint seqAfterSet = GetClipboardSequenceNumber();
+
         await Task.Delay(35, ct);
         NativeMethods.SendKeyChord(NativeMethods.VK_CONTROL, NativeMethods.VK_V);
 
         await Task.Delay(130, ct);
         NativeMethods.SendKeyChord(NativeMethods.VK_RETURN);
 
-        // Restore user's original clipboard after paste has been consumed
-        _ = Task.Run(async () =>
+        // Restore synchronously inside _deliveryLock and only if nothing else changed the clipboard
+        try
+        {
+            await Task.Delay(320, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // Still attempt safe restore below before releasing lock
+        }
+
+        if (GetClipboardSequenceNumber() != seqAfterSet)
+        {
+            return;
+        }
+
+        await RunOnStaAsync(() =>
         {
             try
             {
-                await Task.Delay(320);
-                await RunOnStaAsync(() =>
+                if (GetClipboardSequenceNumber() != seqAfterSet)
                 {
-                    try
-                    {
-                        if (Clipboard.ContainsText() && Clipboard.GetText() == prompt)
-                        {
-                            if (hadText && backupText is not null)
-                            {
-                                Clipboard.SetText(backupText);
-                            }
-                            else
-                            {
-                                Clipboard.Clear();
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore clipboard restore failure if user copied something else
-                    }
-                });
+                    return;
+                }
+
+                if (hadText && backupText is not null)
+                {
+                    Clipboard.SetText(backupText);
+                }
+                else if (hadNonText && backupDataObject is not null)
+                {
+                    Clipboard.SetDataObject(backupDataObject, true);
+                }
+                else if (!hadUnreadableNonText && seqBefore != 0)
+                {
+                    Clipboard.Clear();
+                }
             }
             catch
             {
-                // Non-fatal
+                // Ignore clipboard restore failure if clipboard became locked
             }
         });
     }

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace GeminiTaskbar.Services;
@@ -20,14 +19,7 @@ public sealed class StartupService
     {
         try
         {
-            if (File.Exists(GetStartupShortcutPath()))
-            {
-                return true;
-            }
-
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            bool hasRunEntry = key?.GetValue(ValueName) is string value && !string.IsNullOrWhiteSpace(value);
-            if (!hasRunEntry)
+            if (!HasAnyRegistration())
             {
                 return false;
             }
@@ -46,6 +38,19 @@ public sealed class StartupService
         }
     }
 
+    public bool HasAnyRegistration()
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
+            return key?.GetValue(ValueName) is string value && !string.IsNullOrWhiteSpace(value);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public void SetEnabled(bool enabled, string? executablePath = null)
     {
         try
@@ -55,23 +60,24 @@ public sealed class StartupService
 
             if (enabled)
             {
-                string resolvedPath = string.IsNullOrWhiteSpace(executablePath)
-                    ? Environment.ProcessPath ?? AppContext.BaseDirectory
+                string? resolvedPath = string.IsNullOrWhiteSpace(executablePath)
+                    ? Environment.ProcessPath
                     : executablePath;
 
-                string trimmedPath = resolvedPath.Trim().Trim('"');
-                if (string.IsNullOrWhiteSpace(trimmedPath))
+                string trimmedPath = (resolvedPath ?? string.Empty).Trim().Trim('"');
+                if (string.IsNullOrWhiteSpace(trimmedPath) ||
+                    !trimmedPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
 
-                // 1. Register in HKCU\...\Run + explicit StartupApproved\Run = Enabled
+                // Register in HKCU\...\Run + explicit StartupApproved\Run = Enabled
                 key?.SetValue(ValueName, $"\"{trimmedPath}\"", RegistryValueKind.String);
                 SetApprovedEnabled(StartupApprovedPath, ValueName);
 
-                // 2. Also create a Startup folder shortcut (no elevation needed, launches cleanly after Explorer shell is up)
-                TryCreateStartupShortcut(trimmedPath);
-                SetApprovedEnabled(StartupFolderApprovedPath, ShortcutFileName);
+                // Clean up any legacy Startup folder shortcut registration
+                TryDeleteStartupShortcut();
+                DeleteApprovedEntry(StartupFolderApprovedPath, ShortcutFileName);
             }
             else
             {
@@ -91,50 +97,6 @@ public sealed class StartupService
     {
         string startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
         return Path.Combine(startupFolder, ShortcutFileName);
-    }
-
-    private static void TryCreateStartupShortcut(string exePath)
-    {
-        try
-        {
-            string shortcutPath = GetStartupShortcutPath();
-            string? dir = Path.GetDirectoryName(shortcutPath);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType is null) return;
-
-            object? shellObj = Activator.CreateInstance(shellType);
-            if (shellObj is null) return;
-
-            try
-            {
-                dynamic shell = shellObj;
-                dynamic shortcut = shell.CreateShortcut(shortcutPath);
-                try
-                {
-                    shortcut.TargetPath = exePath;
-                    shortcut.WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty;
-                    shortcut.Description = "GeminiTaskbar";
-                    shortcut.Save();
-                }
-                finally
-                {
-                    if (Marshal.IsComObject(shortcut)) Marshal.FinalReleaseComObject(shortcut);
-                }
-            }
-            finally
-            {
-                if (Marshal.IsComObject(shellObj)) Marshal.FinalReleaseComObject(shellObj);
-            }
-        }
-        catch
-        {
-            // Non-fatal: HKCU\Run remains active
-        }
     }
 
     private static void TryDeleteStartupShortcut()
