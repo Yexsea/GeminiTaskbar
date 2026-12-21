@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using GeminiTaskbar.Interop;
 using GeminiTaskbar.Models;
 
 namespace GeminiTaskbar.Services;
@@ -14,8 +17,14 @@ public sealed record AgyStreamChunk(
     string? FinalResponse,
     string? ErrorMessage);
 
-public sealed class AgyClientService
+public sealed partial class AgyClientService : IDisposable
 {
+    private static readonly TimeSpan StreamInactivityTimeout = TimeSpan.FromSeconds(95);
+    private static readonly TimeSpan CancelStderrWaitTimeout = TimeSpan.FromMilliseconds(400);
+    private static readonly ConcurrentDictionary<string, string> ExecutableCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ProcessJobTracker _jobTracker = new();
+
     public Task<AgyStreamChunk> StreamPromptAsync(
         string prompt,
         string model,
@@ -33,6 +42,29 @@ public sealed class AgyClientService
             agyExePath,
             onDelta,
             onConversationId,
+            onStatus: null,
+            cancellationToken);
+    }
+
+    public Task<AgyStreamChunk> StreamProviderPromptAsync(
+        AiProvider provider,
+        string prompt,
+        string model,
+        string? conversationId,
+        string? exePath,
+        Action<string> onDelta,
+        Action<string>? onConversationId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return StreamProviderPromptAsync(
+            provider,
+            prompt,
+            model,
+            conversationId,
+            exePath,
+            onDelta,
+            onConversationId,
+            onStatus: null,
             cancellationToken);
     }
 
@@ -43,7 +75,8 @@ public sealed class AgyClientService
         string? conversationId,
         string? exePath,
         Action<string> onDelta,
-        Action<string>? onConversationId = null,
+        Action<string>? onConversationId,
+        Action<string>? onStatus,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(onDelta);
@@ -55,12 +88,14 @@ public sealed class AgyClientService
 
         string cliName = GetCliName(provider);
         string? currentConversationId = string.IsNullOrWhiteSpace(conversationId) ? null : conversationId.Trim();
+        string cacheKey = $"{provider}:{exePath?.Trim() ?? string.Empty}";
 
-        // Run executable discovery and Process.Start on a background thread so the WPF UI animation never hitches!
-        var (process, lastStartException) = await Task.Run(() =>
+        // Discover and launch on a background thread so WPF animations never hitch.
+        var (process, resolvedCandidate, lastStartException) = await Task.Run(() =>
         {
             var candidates = ResolveExecutableCandidates(provider, exePath);
             Process? started = null;
+            string? usedCandidate = null;
             Exception? lastEx = null;
 
             foreach (string candidate in candidates)
@@ -78,7 +113,17 @@ public sealed class AgyClientService
 
                     if (candidateProcess.Start())
                     {
-                        try { candidateProcess.StandardInput.Close(); } catch { }
+                        _jobTracker.TryAssignProcess(candidateProcess);
+
+                        try
+                        {
+                            candidateProcess.StandardInput.Close();
+                        }
+                        catch
+                        {
+                            // Ignore closed stdin pipe.
+                        }
+
                         if (cancellationToken.IsCancellationRequested)
                         {
                             TryKillProcessTree(candidateProcess, SafeGetPid(candidateProcess));
@@ -87,6 +132,7 @@ public sealed class AgyClientService
                         }
 
                         started = candidateProcess;
+                        usedCandidate = candidate;
                         break;
                     }
 
@@ -102,11 +148,12 @@ public sealed class AgyClientService
                 }
             }
 
-            return (started, lastEx);
+            return (started, usedCandidate, lastEx);
         }, cancellationToken).ConfigureAwait(false);
 
         if (process is null)
         {
+            ExecutableCache.TryRemove(cacheKey, out _);
             string detail = lastStartException?.Message ?? $"{cliName} yürütülebilir dosyası bulunamadı.";
             return new AgyStreamChunk(
                 null,
@@ -116,17 +163,25 @@ public sealed class AgyClientService
                 $"{cliName} başlatılamadı: {detail}");
         }
 
+        if (!string.IsNullOrWhiteSpace(resolvedCandidate))
+        {
+            ExecutableCache[cacheKey] = resolvedCandidate;
+        }
+
         int processId = SafeGetPid(process);
 
         using (process)
-        using (cancellationToken.Register(() => TryKillProcessTree(process, processId)))
+        using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        using (timeoutCts.Token.Register(() => TryKillProcessTree(process, processId)))
         {
             var accumulated = new StringBuilder();
+            var nonJsonStdoutLines = new List<string>();
             bool streamedAnyDelta = false;
             bool receivedResultEvent = false;
             string? finalResponse = null;
             string? errorMessage = null;
             string? notifiedConversationId = currentConversationId;
+            bool timedOut = false;
 
             void NotifyConversationId(string? id)
             {
@@ -145,15 +200,16 @@ public sealed class AgyClientService
             }
 
             Task<string> stderrTask = ReadAllSafeAsync(process.StandardError);
+            timeoutCts.CancelAfter(StreamInactivityTimeout);
 
             try
             {
                 while (true)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    timeoutCts.Token.ThrowIfCancellationRequested();
 
                     string? line = await process.StandardOutput
-                        .ReadLineAsync(cancellationToken)
+                        .ReadLineAsync(timeoutCts.Token)
                         .ConfigureAwait(false);
 
                     if (line is null)
@@ -161,12 +217,15 @@ public sealed class AgyClientService
                         break;
                     }
 
+                    // Reset inactivity deadline whenever the CLI emits activity.
+                    timeoutCts.CancelAfter(StreamInactivityTimeout);
+
                     if (string.IsNullOrWhiteSpace(line))
                     {
                         continue;
                     }
 
-                    ProcessNdjsonLine(
+                    bool parsedJson = ProcessNdjsonLine(
                         provider,
                         line,
                         NotifyConversationId,
@@ -176,22 +235,43 @@ public sealed class AgyClientService
                             accumulated.Append(delta);
                             onDelta(delta);
                         },
+                        status => onStatus?.Invoke(status),
                         ref receivedResultEvent,
                         ref finalResponse,
                         ref errorMessage,
                         () => streamedAnyDelta);
+
+                    if (!parsedJson && nonJsonStdoutLines.Count < 8)
+                    {
+                        nonJsonStdoutLines.Add(line.Trim());
+                    }
                 }
 
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                timedOut = true;
+                TryKillProcessTree(process, processId);
             }
             catch (OperationCanceledException)
             {
                 TryKillProcessTree(process, processId);
-                _ = await stderrTask.ConfigureAwait(false);
+                await WaitStderrBoundedAsync(stderrTask).ConfigureAwait(false);
                 throw;
             }
 
-            string stderr = (await stderrTask.ConfigureAwait(false)).Trim();
+            string stderr = (await WaitStderrBoundedAsync(stderrTask).ConfigureAwait(false)).Trim();
+
+            if (timedOut)
+            {
+                return new AgyStreamChunk(
+                    null,
+                    currentConversationId,
+                    true,
+                    accumulated.Length > 0 ? accumulated.ToString() : null,
+                    $"{cliName} yanıtı zaman aşımına uğradı (95 sn). Tekrar deneyin veya Terminalde Aç ile oturumu kontrol edin.");
+            }
 
             if (!string.IsNullOrWhiteSpace(errorMessage))
             {
@@ -205,9 +285,7 @@ public sealed class AgyClientService
 
             if (process.ExitCode != 0 && !receivedResultEvent)
             {
-                string fallbackError = string.IsNullOrWhiteSpace(stderr)
-                    ? $"{cliName} işlemi beklenmedik şekilde sonlandı (kod: {process.ExitCode})."
-                    : stderr;
+                string fallbackError = BuildFallbackErrorMessage(cliName, process.ExitCode, stderr, nonJsonStdoutLines);
 
                 return new AgyStreamChunk(
                     null,
@@ -221,6 +299,25 @@ public sealed class AgyClientService
                 ? finalResponse
                 : (accumulated.Length > 0 ? accumulated.ToString() : null);
 
+            if (string.IsNullOrWhiteSpace(resolvedResponse) && nonJsonStdoutLines.Count > 0)
+            {
+                resolvedResponse = string.Join(Environment.NewLine, nonJsonStdoutLines);
+            }
+
+            if (string.IsNullOrWhiteSpace(resolvedResponse))
+            {
+                string emptyHint = !string.IsNullOrWhiteSpace(stderr)
+                    ? stderr
+                    : $"{cliName} boş yanıt döndürdü. Oturum açma veya model kotasını kontrol etmek için Terminalde Aç'ı kullanabilirsiniz.";
+
+                return new AgyStreamChunk(
+                    null,
+                    currentConversationId,
+                    true,
+                    null,
+                    emptyHint);
+            }
+
             return new AgyStreamChunk(
                 null,
                 currentConversationId,
@@ -230,23 +327,87 @@ public sealed class AgyClientService
         }
     }
 
-    private static string GetCliName(AiProvider provider) => provider switch
+    public static bool IsProviderCliAvailable(AiProvider provider, string? configuredExePath)
     {
-        AiProvider.Claude => "claude",
-        AiProvider.ChatGpt => "codex",
-        _ => "agy"
-    };
+        string resolved = ResolvePrimaryExecutable(provider, configuredExePath);
+        if (File.Exists(resolved))
+        {
+            return true;
+        }
 
-    private static ProcessStartInfo BuildStartInfo(
+        return !string.IsNullOrWhiteSpace(FindExecutableOnMergedPath(resolved))
+            || !string.IsNullOrWhiteSpace(FindExecutableOnMergedPath(resolved + ".exe"))
+            || !string.IsNullOrWhiteSpace(FindExecutableOnMergedPath(resolved + ".cmd"));
+    }
+
+    public static string ResolvePrimaryExecutable(AiProvider provider, string? configuredExePath)
+    {
+        var candidates = ResolveExecutableCandidates(provider, configuredExePath);
+        foreach (string candidate in candidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return candidates.Count > 0 ? candidates[0] : GetCliName(provider);
+    }
+
+    internal static void ApplyMergedEnvironmentPath(ProcessStartInfo psi)
+    {
+        string mergedPath = BuildMergedPath();
+        if (!string.IsNullOrWhiteSpace(mergedPath))
+        {
+            psi.Environment["PATH"] = mergedPath;
+        }
+    }
+
+    internal static string? FindExecutableOnMergedPath(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        string merged = BuildMergedPath();
+        foreach (string rawDir in merged.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string dir = rawDir.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                continue;
+            }
+
+            try
+            {
+                string candidate = Path.Combine(dir, fileName);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+            catch
+            {
+                // Ignore malformed PATH entries.
+            }
+        }
+
+        return null;
+    }
+
+    internal static ProcessStartInfo BuildStartInfo(
         AiProvider provider,
         string executablePath,
         string prompt,
         string model,
         string? conversationId)
     {
+        string workspaceDir = EnsureIsolatedWorkspaceDirectory();
+
         var psi = new ProcessStartInfo
         {
-            WorkingDirectory = Path.GetTempPath(),
+            WorkingDirectory = workspaceDir,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
@@ -256,27 +417,24 @@ public sealed class AgyClientService
             StandardErrorEncoding = Encoding.UTF8
         };
 
-        if (provider == AiProvider.ChatGpt && IsBatchScript(executablePath))
+        ApplyMergedEnvironmentPath(psi);
+
+        if (IsBatchScript(executablePath))
         {
-            if (TryResolveCodexNodeCommand(executablePath, out string? nodeExe, out string? codexScript))
+            if (TryResolveNodeCommandFromBatch(executablePath, out string? nodeExe, out string? scriptPath))
             {
                 psi.FileName = nodeExe!;
-                psi.ArgumentList.Add(codexScript!);
+                psi.ArgumentList.Add(scriptPath!);
             }
             else
             {
+                // Avoid cmd.exe shell injection/newline truncation by sanitizing single-line fallback only if non-Node .cmd.
                 psi.FileName = "cmd.exe";
                 psi.ArgumentList.Add("/d");
                 psi.ArgumentList.Add("/c");
                 psi.ArgumentList.Add(executablePath);
+                prompt = SanitizeForCmdFallback(prompt);
             }
-        }
-        else if (IsBatchScript(executablePath))
-        {
-            psi.FileName = "cmd.exe";
-            psi.ArgumentList.Add("/d");
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add(executablePath);
         }
         else
         {
@@ -301,14 +459,22 @@ public sealed class AgyClientService
         return psi;
     }
 
-    private static void AppendGeminiArguments(
+    internal static void AppendGeminiArguments(
         ICollection<string> args,
         string prompt,
         string model,
         string? conversationId)
     {
-        args.Add("-p");
-        args.Add(prompt);
+        // --no-server isolates this invocation with an embedded server so cancelling/closing
+        // QuickAnswerWindow never kills or corrupts a shared agy server daemon.
+        args.Add("--no-server");
+        args.Add("--effort");
+        args.Add("low");
+        args.Add("--print-timeout");
+        args.Add("90s");
+        args.Add("--output-format");
+        args.Add("stream-json");
+        args.Add("--disable-slash-commands");
 
         if (!string.IsNullOrWhiteSpace(model))
         {
@@ -316,26 +482,22 @@ public sealed class AgyClientService
             args.Add(model.Trim());
         }
 
-        args.Add("--output-format");
-        args.Add("stream-json");
-        args.Add("--disable-slash-commands");
-
         if (!string.IsNullOrWhiteSpace(conversationId))
         {
             args.Add("--conversation");
-            args.Add(conversationId);
+            args.Add(conversationId.Trim());
         }
+
+        args.Add("-p");
+        args.Add(prompt);
     }
 
-    private static void AppendClaudeArguments(
+    internal static void AppendClaudeArguments(
         ICollection<string> args,
         string prompt,
         string model,
         string? conversationId)
     {
-        args.Add("-p");
-        args.Add(prompt);
-
         if (!string.IsNullOrWhiteSpace(model))
         {
             args.Add("--model");
@@ -358,11 +520,14 @@ public sealed class AgyClientService
         if (!string.IsNullOrWhiteSpace(conversationId))
         {
             args.Add("--resume");
-            args.Add(conversationId);
+            args.Add(conversationId.Trim());
         }
+
+        args.Add("-p");
+        args.Add(prompt);
     }
 
-    private static void AppendCodexArguments(
+    internal static void AppendCodexArguments(
         ICollection<string> args,
         string prompt,
         string model,
@@ -373,7 +538,7 @@ public sealed class AgyClientService
         if (!string.IsNullOrWhiteSpace(conversationId))
         {
             args.Add("resume");
-            args.Add(conversationId);
+            args.Add(conversationId.Trim());
         }
 
         args.Add("--json");
@@ -385,14 +550,17 @@ public sealed class AgyClientService
             args.Add(model.Trim());
         }
 
+        // End-of-options marker prevents prompts starting with '-' (e.g. "-5 + 3") from being parsed as CLI flags.
+        args.Add("--");
         args.Add(prompt);
     }
 
-    private static void ProcessNdjsonLine(
+    internal static bool ProcessNdjsonLine(
         AiProvider provider,
         string line,
         Action<string?> onConversationId,
         Action<string> emitDelta,
+        Action<string> emitStatus,
         ref bool receivedResultEvent,
         ref string? finalResponse,
         ref string? errorMessage,
@@ -405,7 +573,7 @@ public sealed class AgyClientService
         }
         catch (JsonException)
         {
-            return;
+            return false;
         }
 
         using (document)
@@ -413,7 +581,7 @@ public sealed class AgyClientService
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                return;
+                return false;
             }
 
             switch (provider)
@@ -445,6 +613,7 @@ public sealed class AgyClientService
                         root,
                         onConversationId,
                         emitDelta,
+                        emitStatus,
                         ref receivedResultEvent,
                         ref finalResponse,
                         ref errorMessage,
@@ -452,12 +621,15 @@ public sealed class AgyClientService
                     break;
             }
         }
+
+        return true;
     }
 
     private static void ProcessGeminiEvent(
         JsonElement root,
         Action<string?> onConversationId,
         Action<string> emitDelta,
+        Action<string> emitStatus,
         ref bool receivedResultEvent,
         ref string? finalResponse,
         ref string? errorMessage,
@@ -475,6 +647,16 @@ public sealed class AgyClientService
             return;
         }
 
+        if (string.Equals(eventName, "error", StringComparison.OrdinalIgnoreCase))
+        {
+            receivedResultEvent = true;
+            string? err = TryGetErrorString(root, "error") ?? TryGetErrorString(root, "message");
+            errorMessage = !string.IsNullOrWhiteSpace(err)
+                ? err
+                : "agy çalıştırılırken bir hata oluştu.";
+            return;
+        }
+
         if (string.Equals(eventName, "step_update", StringComparison.OrdinalIgnoreCase))
         {
             if (!root.TryGetProperty("step_update", out JsonElement stepUpdate) ||
@@ -486,6 +668,18 @@ public sealed class AgyClientService
             onConversationId(TryGetString(stepUpdate, "conversation_id"));
 
             string? stepType = TryGetString(stepUpdate, "step_type");
+            if (string.Equals(stepType, "tool", StringComparison.OrdinalIgnoreCase))
+            {
+                string? toolState = TryGetString(stepUpdate, "state");
+                string? toolName = TryGetString(stepUpdate, "tool_name");
+                if (string.Equals(toolState, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+                {
+                    emitStatus(FormatToolStatusMessage(toolName));
+                }
+
+                return;
+            }
+
             if (!string.Equals(stepType, "agent_response", StringComparison.OrdinalIgnoreCase))
             {
                 return;
@@ -534,6 +728,14 @@ public sealed class AgyClientService
             }
         }
     }
+
+    private static string FormatToolStatusMessage(string? toolName) => toolName?.Trim().ToLowerInvariant() switch
+    {
+        "search_web" => "Web'de aranıyor...",
+        "read_url_content" => "Sayfa içeriği okunuyor...",
+        "view_file" or "find_by_name" or "grep_search" or "list_dir" => "Dosyalar inceleniyor...",
+        _ => "Yanıt hazırlanıyor..."
+    };
 
     private static void ProcessClaudeEvent(
         JsonElement root,
@@ -787,6 +989,13 @@ public sealed class AgyClientService
         }
 
         string trimmedExePath = exePath?.Trim() ?? string.Empty;
+        string cacheKey = $"{provider}:{trimmedExePath}";
+        if (ExecutableCache.TryGetValue(cacheKey, out string? cached) &&
+            (!Path.IsPathRooted(cached) || File.Exists(cached)))
+        {
+            AddCandidate(cached);
+        }
+
         bool useDefaultDiscovery = provider switch
         {
             AiProvider.Claude => string.IsNullOrEmpty(trimmedExePath) ||
@@ -807,9 +1016,9 @@ public sealed class AgyClientService
         switch (provider)
         {
             case AiProvider.Claude:
-                AddCandidate("claude");
-                AddPathExecutables(AddCandidate, "claude.exe");
+                AddMergedPathExecutables(AddCandidate, "claude.exe", "claude.cmd");
                 AddWingetExecutables(AddCandidate, "Anthropic.ClaudeCode_*", "claude.exe");
+                AddCandidate("claude");
                 break;
 
             case AiProvider.ChatGpt:
@@ -830,45 +1039,77 @@ public sealed class AgyClientService
                     }
                 }
 
-                AddPathExecutables(AddCandidate, "codex.exe", "codex.cmd");
-
-                if (results.Count == 0)
-                {
-                    AddCandidate("codex");
-                }
+                AddMergedPathExecutables(AddCandidate, "codex.exe", "codex.cmd");
+                AddCandidate("codex");
                 break;
 
             default:
-                AddCandidate("agy");
-                AddPathExecutables(AddCandidate, "agy.exe");
+                AddMergedPathExecutables(AddCandidate, "agy.exe", "agy.cmd");
                 AddWingetExecutables(AddCandidate, "Google.AntigravityCLI_*", "agy.exe");
+                AddCandidate("agy");
                 break;
         }
 
         return results;
     }
 
-    private static void AddPathExecutables(Action<string?> addCandidate, params string[] fileNames)
+    private static string BuildMergedPath()
     {
-        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv))
-        {
-            return;
-        }
+        var parts = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string rawDir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        void AppendRaw(string? raw)
         {
-            string dir = rawDir.Trim().Trim('"');
-            if (string.IsNullOrWhiteSpace(dir))
+            if (string.IsNullOrWhiteSpace(raw))
             {
-                continue;
+                return;
             }
 
+            foreach (string entry in raw.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = entry.Trim().Trim('"');
+                if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
+                {
+                    parts.Add(trimmed);
+                }
+            }
+        }
+
+        AppendRaw(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process));
+        AppendRaw(Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User));
+        AppendRaw(Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine));
+
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            AppendRaw(Path.Combine(localAppData, "Microsoft", "WinGet", "Links"));
+        }
+
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrWhiteSpace(appData))
+        {
+            AppendRaw(Path.Combine(appData, "npm"));
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            AppendRaw(Path.Combine(userProfile, ".gemini", "bin"));
+        }
+
+        return string.Join(Path.PathSeparator, parts);
+    }
+
+    private static void AddMergedPathExecutables(Action<string?> addCandidate, params string[] fileNames)
+    {
+        string merged = BuildMergedPath();
+        foreach (string rawDir in merged.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
             foreach (string fileName in fileNames)
             {
                 try
                 {
-                    string candidate = Path.Combine(dir, fileName);
+                    string candidate = Path.Combine(rawDir, fileName);
                     if (File.Exists(candidate))
                     {
                         addCandidate(candidate);
@@ -926,19 +1167,44 @@ public sealed class AgyClientService
         }
     }
 
+    private static string EnsureIsolatedWorkspaceDirectory()
+    {
+        try
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Yakishi",
+                "GeminiTaskbar",
+                "CliWorkspace");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+        catch
+        {
+            return Path.GetTempPath();
+        }
+    }
+
+    private static string GetCliName(AiProvider provider) => provider switch
+    {
+        AiProvider.Claude => "claude",
+        AiProvider.ChatGpt => "codex",
+        _ => "agy"
+    };
+
     private static bool IsBatchScript(string path)
     {
         return path.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
                path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TryResolveCodexNodeCommand(
+    internal static bool TryResolveNodeCommandFromBatch(
         string cmdPath,
         out string? nodeExe,
-        out string? codexScript)
+        out string? scriptPath)
     {
         nodeExe = null;
-        codexScript = null;
+        scriptPath = null;
 
         try
         {
@@ -948,25 +1214,31 @@ public sealed class AgyClientService
                 return false;
             }
 
-            string candidateScript = Path.Combine(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
-            if (!File.Exists(candidateScript))
+            // 1. Parse npm-generated .cmd shim ("%dp0%\node_modules\...\cli.js") generically.
+            if (File.Exists(cmdPath))
             {
-                return false;
+                string content = File.ReadAllText(cmdPath);
+                Match match = NpmShimScriptRegex().Match(content);
+                if (match.Success)
+                {
+                    string relativeScript = match.Groups["rel"].Value
+                        .Replace('/', Path.DirectorySeparatorChar)
+                        .Replace('\\', Path.DirectorySeparatorChar)
+                        .TrimStart(Path.DirectorySeparatorChar);
+                    string candidateScript = Path.GetFullPath(Path.Combine(dir, relativeScript));
+                    if (File.Exists(candidateScript) && TryFindNodeExecutable(dir, out nodeExe))
+                    {
+                        scriptPath = candidateScript;
+                        return true;
+                    }
+                }
             }
 
-            string localNode = Path.Combine(dir, "node.exe");
-            if (File.Exists(localNode))
+            // 2. Fallback for standard @openai/codex npm layout.
+            string codexScript = Path.Combine(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
+            if (File.Exists(codexScript) && TryFindNodeExecutable(dir, out nodeExe))
             {
-                nodeExe = localNode;
-                codexScript = candidateScript;
-                return true;
-            }
-
-            string? pathNode = FindFirstOnPath("node.exe");
-            if (!string.IsNullOrWhiteSpace(pathNode))
-            {
-                nodeExe = pathNode;
-                codexScript = candidateScript;
+                scriptPath = codexScript;
                 return true;
             }
         }
@@ -978,37 +1250,50 @@ public sealed class AgyClientService
         return false;
     }
 
-    private static string? FindFirstOnPath(string fileName)
+    private static bool TryFindNodeExecutable(string shimDir, out string? nodeExe)
     {
-        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv))
+        string localNode = Path.Combine(shimDir, "node.exe");
+        if (File.Exists(localNode))
         {
-            return null;
+            nodeExe = localNode;
+            return true;
         }
 
-        foreach (string rawDir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string dir = rawDir.Trim().Trim('"');
-            if (string.IsNullOrWhiteSpace(dir))
-            {
-                continue;
-            }
+        nodeExe = FindExecutableOnMergedPath("node.exe");
+        return !string.IsNullOrWhiteSpace(nodeExe);
+    }
 
-            try
-            {
-                string candidate = Path.Combine(dir, fileName);
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-            catch
-            {
-                // Ignore malformed PATH entries.
-            }
+    private static string SanitizeForCmdFallback(string prompt)
+    {
+        // Strip control/newline/shell metacharacters only when forced through cmd.exe for a non-Node batch script.
+        return prompt
+            .Replace("\r\n", " ")
+            .Replace("\r", " ")
+            .Replace("\n", " ")
+            .Replace("\"", "'")
+            .Replace("%", "%%")
+            .Replace("&", " ")
+            .Replace("|", " ")
+            .Replace("^", " ");
+    }
+
+    private static string BuildFallbackErrorMessage(
+        string cliName,
+        int exitCode,
+        string stderr,
+        List<string> nonJsonStdoutLines)
+    {
+        if (!string.IsNullOrWhiteSpace(stderr))
+        {
+            return stderr;
         }
 
-        return null;
+        if (nonJsonStdoutLines.Count > 0)
+        {
+            return string.Join(Environment.NewLine, nonJsonStdoutLines);
+        }
+
+        return $"{cliName} işlemi beklenmedik şekilde sonlandı (kod: {exitCode}).";
     }
 
     private static string? TryGetString(JsonElement element, string propertyName)
@@ -1048,6 +1333,18 @@ public sealed class AgyClientService
         }
     }
 
+    private static async Task<string> WaitStderrBoundedAsync(Task<string> stderrTask)
+    {
+        try
+        {
+            return await stderrTask.WaitAsync(CancelStderrWaitTimeout).ConfigureAwait(false);
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     private static int SafeGetPid(Process process)
     {
         try
@@ -1071,7 +1368,7 @@ public sealed class AgyClientService
         }
         catch
         {
-            // Fallback to killing by PID in case Process wrapper was already disposed
+            // Fallback to killing by PID in case Process wrapper was already disposed.
         }
 
         if (processId > 0)
@@ -1086,8 +1383,16 @@ public sealed class AgyClientService
             }
             catch
             {
-                // Process already exited
+                // Process already exited.
             }
         }
     }
+
+    public void Dispose()
+    {
+        _jobTracker.Dispose();
+    }
+
+    [GeneratedRegex(@"%dp0%[\\/](?<rel>[^""\s]+\.(?:m?c?js))", RegexOptions.IgnoreCase)]
+    private static partial Regex NpmShimScriptRegex();
 }
