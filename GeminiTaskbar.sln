@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.12.35506.116
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeminiTaskbar", "src\GeminiTaskbar\GeminiTaskbar.csproj", "{A41C7F11-28B3-4F2C-9E3A-1D85B9E4C101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeminiTaskbar.Tests", "tests\GeminiTaskbar.Tests\GeminiTaskbar.Tests.csproj", "{B72D8E22-39C4-4A3D-8F4B-2E96C0F5D202}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A41C7F11-28B3-4F2C-9E3A-1D85B9E4C101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A41C7F11-28B3-4F2C-9E3A-1D85B9E4C101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A41C7F11-28B3-4F2C-9E3A-1D85B9E4C101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A41C7F11-28B3-4F2C-9E3A-1D85B9E4C101}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B72D8E22-39C4-4A3D-8F4B-2E96C0F5D202}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B72D8E22-39C4-4A3D-8F4B-2E96C0F5D202}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B72D8E22-39C4-4A3D-8F4B-2E96C0F5D202}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B72D8E22-39C4-4A3D-8F4B-2E96C0F5D202}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
