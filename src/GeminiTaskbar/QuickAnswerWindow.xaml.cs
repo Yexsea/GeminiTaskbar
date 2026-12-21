@@ -130,7 +130,27 @@ public partial class QuickAnswerWindow : Window
         Resources["MutedTextBrush"] = palette.PopupMutedText;
         Resources["AccentBrush"] = palette.PopupAccentBrush;
 
+        if (palette.IsDark)
+        {
+            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x33, 0xFF, 0x5C, 0x5C);
+            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x66, 0xFF, 0x6B, 0x6B);
+            Resources["ErrorTextForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xB8, 0xB8);
+            Resources["StopButtonBackground"] = CreateFrozenBrush(0x2B, 0xFF, 0x6B, 0x6B);
+            Resources["StopButtonBorder"] = CreateFrozenBrush(0x5C, 0xFF, 0x6B, 0x6B);
+            Resources["StopButtonForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xC9, 0xC9);
+        }
+        else
+        {
+            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x1E, 0xDC, 0x26, 0x26);
+            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x58, 0xDC, 0x26, 0x26);
+            Resources["ErrorTextForeground"] = CreateFrozenBrush(0xFF, 0x99, 0x1B, 0x1B);
+            Resources["StopButtonBackground"] = CreateFrozenBrush(0x1C, 0xDC, 0x26, 0x26);
+            Resources["StopButtonBorder"] = CreateFrozenBrush(0x55, 0xDC, 0x26, 0x26);
+            Resources["StopButtonForeground"] = CreateFrozenBrush(0xFF, 0x99, 0x1B, 0x1B);
+        }
+
         UpdateProviderLogo();
+        UpdatePinVisual();
 
         if (_completedTurns.Count > 0 || _responseBuilder.Length > 0)
         {
@@ -344,84 +364,92 @@ public partial class QuickAnswerWindow : Window
 
     private async Task EvaluateOutsideFocusAsync(long checkGen)
     {
-        await Task.Delay(100);
-        if (checkGen != _dismissCheckGeneration) return;
-
-        await Dispatcher.InvokeAsync(async () =>
+        try
         {
-            if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
-            {
-                return;
-            }
+            await Task.Delay(100);
+            if (checkGen != _dismissCheckGeneration) return;
 
-            if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text))
+            Task innerTask = await Dispatcher.InvokeAsync(async () =>
             {
-                return;
-            }
-
-            if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc || IsActive || IsKeyboardFocusWithin)
-            {
-                return;
-            }
-
-            if (WindowHandle == IntPtr.Zero)
-            {
-                WindowHandle = new WindowInteropHelper(this).Handle;
-            }
-
-            // Never close if the pointer is currently over the chat card or the taskbar pill.
-            if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
-                NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
-            {
-                return;
-            }
-
-            IntPtr fg = NativeMethods.GetForegroundWindow();
-
-            // Windows 11 transiently reports IntPtr.Zero during clicks/transitions — wait once before deciding.
-            if (fg == IntPtr.Zero)
-            {
-                await Task.Delay(140);
                 if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
                 {
                     return;
                 }
 
-                if (IsActive || IsKeyboardFocusWithin ||
-                    NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
+                if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text))
+                {
+                    return;
+                }
+
+                if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc || IsActive || IsKeyboardFocusWithin)
+                {
+                    return;
+                }
+
+                if (WindowHandle == IntPtr.Zero)
+                {
+                    WindowHandle = new WindowInteropHelper(this).Handle;
+                }
+
+                // Never close if the pointer is currently over the chat card or the taskbar pill.
+                if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
                     NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
                 {
                     return;
                 }
 
-                fg = NativeMethods.GetForegroundWindow();
+                IntPtr fg = NativeMethods.GetForegroundWindow();
+
+                // Windows 11 transiently reports IntPtr.Zero during clicks/transitions — wait once before deciding.
                 if (fg == IntPtr.Zero)
+                {
+                    await Task.Delay(140);
+                    if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
+                    {
+                        return;
+                    }
+
+                    if (IsActive || IsKeyboardFocusWithin ||
+                        NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
+                        NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
+                    {
+                        return;
+                    }
+
+                    fg = NativeMethods.GetForegroundWindow();
+                    if (fg == IntPtr.Zero)
+                    {
+                        return;
+                    }
+                }
+
+                if (fg == WindowHandle || (PartnerBarHwnd != IntPtr.Zero && fg == PartnerBarHwnd))
                 {
                     return;
                 }
-            }
 
-            if (fg == WindowHandle || (PartnerBarHwnd != IntPtr.Zero && fg == PartnerBarHwnd))
-            {
-                return;
-            }
+                // Keep open if focus moved to any window owned by our process (context menus, tooltips, settings).
+                _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
+                if (fgPid == (uint)Environment.ProcessId)
+                {
+                    return;
+                }
 
-            // Keep open if focus moved to any window owned by our process (context menus, tooltips, settings).
-            _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
-            if (fgPid == (uint)Environment.ProcessId)
-            {
-                return;
-            }
+                // Clicking the taskbar right beside the search pill must never accidentally kill the chat.
+                string fgClass = NativeMethods.GetWindowClassName(fg);
+                if (fgClass is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                {
+                    return;
+                }
 
-            // Clicking the taskbar right beside the search pill must never accidentally kill the chat.
-            string fgClass = NativeMethods.GetWindowClassName(fg);
-            if (fgClass is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
-            {
-                return;
-            }
-
-            HideAndCancel();
-        });
+                HideAndCancel();
+            });
+            await innerTask;
+        }
+        catch
+        {
+            // Ignore shutdown/dispatcher cancellation races.
+        }
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
@@ -463,6 +491,8 @@ public partial class QuickAnswerWindow : Window
     {
         long generation = Interlocked.Increment(ref _requestGeneration);
         var cts = new CancellationTokenSource();
+        // Capture value-type token so trailing Dispatcher.BeginInvoke callbacks never touch disposed cts.
+        CancellationToken token = cts.Token;
         _streamCts = cts;
 
         AiProvider provider = _currentProvider;
@@ -483,7 +513,7 @@ public partial class QuickAnswerWindow : Window
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (generation != _requestGeneration || cts.IsCancellationRequested)
+                        if (generation != _requestGeneration || token.IsCancellationRequested)
                         {
                             return;
                         }
@@ -507,7 +537,7 @@ public partial class QuickAnswerWindow : Window
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (generation == _requestGeneration && !cts.IsCancellationRequested)
+                        if (generation == _requestGeneration && !token.IsCancellationRequested)
                         {
                             _conversationId = id;
                         }
@@ -517,15 +547,15 @@ public partial class QuickAnswerWindow : Window
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (generation == _requestGeneration && !cts.IsCancellationRequested && !string.IsNullOrWhiteSpace(status))
+                        if (generation == _requestGeneration && !token.IsCancellationRequested && !string.IsNullOrWhiteSpace(status))
                         {
                             LoadingStatusText.Text = status;
                         }
                     });
                 },
-                cts.Token);
+                token);
 
-            if (generation != _requestGeneration || cts.IsCancellationRequested)
+            if (generation != _requestGeneration || token.IsCancellationRequested)
             {
                 return;
             }
@@ -565,7 +595,7 @@ public partial class QuickAnswerWindow : Window
         }
         catch (Exception ex)
         {
-            if (generation == _requestGeneration && !cts.IsCancellationRequested)
+            if (generation == _requestGeneration && !token.IsCancellationRequested)
             {
                 StopLoadingIndicator();
                 StopButton.Visibility = Visibility.Collapsed;
@@ -895,9 +925,10 @@ public partial class QuickAnswerWindow : Window
             bool shiftDown = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) == System.Windows.Input.ModifierKeys.Shift;
             if (shiftDown)
             {
-                int caret = FollowUpTextBox.CaretIndex;
-                FollowUpTextBox.Text = FollowUpTextBox.Text.Insert(caret, Environment.NewLine);
-                FollowUpTextBox.CaretIndex = caret + Environment.NewLine.Length;
+                int insertPos = FollowUpTextBox.SelectionStart;
+                FollowUpTextBox.SelectedText = Environment.NewLine;
+                FollowUpTextBox.SelectionLength = 0;
+                FollowUpTextBox.CaretIndex = insertPos + Environment.NewLine.Length;
                 e.Handled = true;
                 return;
             }
@@ -983,6 +1014,20 @@ public partial class QuickAnswerWindow : Window
         if (e.Key == System.Windows.Input.Key.Escape)
         {
             e.Handled = true;
+
+            // First Esc clears any typed follow-up draft; if pinned while streaming, stops stream instead of wiping pinned history.
+            if (!string.IsNullOrEmpty(FollowUpTextBox.Text))
+            {
+                FollowUpTextBox.Clear();
+                return;
+            }
+
+            if (_isPinned && _streamCts is not null)
+            {
+                OnStopClick(sender, e);
+                return;
+            }
+
             HideAndCancel();
         }
     }
@@ -1061,5 +1106,12 @@ public partial class QuickAnswerWindow : Window
     {
         if (string.IsNullOrEmpty(value)) return value;
         return char.ToUpper(value[0], CultureInfo.InvariantCulture) + value[1..];
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
     }
 }

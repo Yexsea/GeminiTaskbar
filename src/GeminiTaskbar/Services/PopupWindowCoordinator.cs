@@ -19,6 +19,7 @@ internal sealed class PopupWindowCoordinator
 
     private QuickAnswerWindow? _quickAnswer;
     private PreviewBubbleWindow? _previewBubble;
+    private QuickPreviewResult? _lastPreviewResult;
     private MultilineInputWindow? _multilineWindow;
 
     public event Action<string>? OpenInGeminiAppRequested;
@@ -27,6 +28,7 @@ internal sealed class PopupWindowCoordinator
     public event Action<string, bool, bool>? MultilineSubmitRequested;
     public event Action<string, bool>? MultilineCancelledWithDraft;
 
+    public bool IsQuickAnswerVisible => _quickAnswer is { Visibility: Visibility.Visible };
     public bool IsMultilineVisible => _multilineWindow is { Visibility: Visibility.Visible };
 
     public PopupWindowCoordinator(AgyClientService agyService, Dispatcher dispatcher, BarThemePalette initialTheme)
@@ -90,11 +92,16 @@ internal sealed class PopupWindowCoordinator
         bool anchorAboveBar,
         PixelRect? liveBarRect)
     {
+        _lastPreviewResult = result;
         PreviewBubbleWindow bubble = EnsurePreviewBubbleWindow();
         bubble.ShowPreview(result, snapshot, gapPx, anchorAboveBar, liveBarRect);
     }
 
-    public void HidePreview() => _previewBubble?.HidePreview();
+    public void HidePreview()
+    {
+        _lastPreviewResult = null;
+        _previewBubble?.HidePreview();
+    }
 
     public void OpenMultiline(
         string draft,
@@ -114,12 +121,18 @@ internal sealed class PopupWindowCoordinator
         {
             _quickAnswer.PositionAboveBar(snapshot, gapPx, liveBarRect, anchorAboveBar);
         }
+
+        if (_previewBubble is { Visibility: Visibility.Visible } && _lastPreviewResult is not null)
+        {
+            _previewBubble.ShowPreview(_lastPreviewResult, snapshot, gapPx, anchorAboveBar, liveBarRect);
+        }
     }
 
     public void CheckQuickAnswerOutsideFocus() => _quickAnswer?.CheckDismissIfOutsideFocus();
 
     public void HideAllPopups()
     {
+        _lastPreviewResult = null;
         _previewBubble?.HidePreview();
         _quickAnswer?.HideAndCancel();
         if (_multilineWindow is { Visibility: Visibility.Visible })

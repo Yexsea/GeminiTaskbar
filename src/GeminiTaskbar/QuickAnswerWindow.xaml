@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Hızlı Yanıt"
         Width="490"
-        MaxHeight="520"
+        MaxHeight="540"
         SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -27,6 +27,12 @@
         <SolidColorBrush x:Key="SecondaryTextBrush" Color="#FFB7BFCE" />
         <SolidColorBrush x:Key="MutedTextBrush" Color="#FF8891A3" />
         <SolidColorBrush x:Key="AccentBrush" Color="#FF8AB4F8" />
+        <SolidColorBrush x:Key="ErrorBannerBackground" Color="#33FF5C5C" />
+        <SolidColorBrush x:Key="ErrorBannerBorder" Color="#66FF6B6B" />
+        <SolidColorBrush x:Key="ErrorTextForeground" Color="#FFFFB8B8" />
+        <SolidColorBrush x:Key="StopButtonBackground" Color="#2BFF6B6B" />
+        <SolidColorBrush x:Key="StopButtonBorder" Color="#5CFF6B6B" />
+        <SolidColorBrush x:Key="StopButtonForeground" Color="#FFFFC9C9" />
 
         <Style x:Key="SlimScrollBarThumbStyle" TargetType="Thumb">
             <Setter Property="OverridesDefaultStyle" Value="True" />
@@ -153,11 +159,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CloseBorder" Property="Background" Value="#48FF5B5B" />
-                                <Setter Property="Foreground" Value="#FFFFE5E5" />
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#CCDC2626" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CloseBorder" Property="Background" Value="#66FF5B5B" />
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#E6B91C1C" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -208,9 +215,9 @@
         </Style>
 
         <Style x:Key="FooterStopButtonStyle" TargetType="Button" BasedOn="{StaticResource FooterPillButtonStyle}">
-            <Setter Property="Background" Value="#2BFF6B6B" />
-            <Setter Property="BorderBrush" Value="#5CFF6B6B" />
-            <Setter Property="Foreground" Value="#FFFFC9C9" />
+            <Setter Property="Background" Value="{DynamicResource StopButtonBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource StopButtonBorder}" />
+            <Setter Property="Foreground" Value="{DynamicResource StopButtonForeground}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -404,7 +411,7 @@
                               Margin="14,4,6,8"
                               Padding="0,0,8,0"
                               MinHeight="56"
-                              MaxHeight="330"
+                              MaxHeight="310"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
@@ -450,8 +457,8 @@
                         </StackPanel>
 
                         <Border x:Name="ErrorBanner"
-                                Background="#33FF5C5C"
-                                BorderBrush="#66FF6B6B"
+                                Background="{DynamicResource ErrorBannerBackground}"
+                                BorderBrush="{DynamicResource ErrorBannerBorder}"
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="10,7"
@@ -459,7 +466,7 @@
                                 Visibility="Collapsed">
                             <StackPanel>
                                 <TextBlock x:Name="ErrorText"
-                                           Foreground="#FFFFB8B8"
+                                           Foreground="{DynamicResource ErrorTextForeground}"
                                            FontFamily="Segoe UI Variable Text, Segoe UI"
                                            FontSize="12"
                                            TextWrapping="Wrap" />

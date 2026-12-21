@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -404,7 +405,12 @@ public partial class MainWindow : Window
         }
         else if (msg == NativeMethods.WM_SETTINGCHANGE)
         {
-            Dispatcher.BeginInvoke(ApplyThemePalette);
+            string? area = lParam != IntPtr.Zero ? Marshal.PtrToStringUni(lParam) : null;
+            if (string.IsNullOrEmpty(area) || string.Equals(area, "ImmersiveColorSet", StringComparison.OrdinalIgnoreCase))
+            {
+                Dispatcher.BeginInvoke(ApplyThemePalette);
+            }
+
             _taskbarTracker.RequestRefresh();
         }
         else if (msg == NativeMethods.WM_DISPLAYCHANGE || msg == NativeMethods.WM_DPICHANGED)
@@ -579,12 +585,18 @@ public partial class MainWindow : Window
     private void ApplyThemePalette()
     {
         _theme = ThemeService.Resolve(_settings.ThemeName);
+        Resources["MenuSurfaceBrush"] = _theme.PopupSurface;
+        Resources["MenuBorderBrush"] = _theme.PopupBorder;
+        Resources["MenuTextBrush"] = _theme.TextForeground;
+        Resources["MenuHighlightBrush"] = _theme.PopupButtonHoverBackground;
+        Resources["MenuSeparatorBrush"] = _theme.PopupDivider;
         PromptTextBox.Foreground = _theme.TextForeground;
         PlaceholderControl.ApplyTheme(_theme.PlaceholderForeground, _theme.CaretBrush);
         TopHighlightRim.Background = _theme.TopHighlightBrush;
         MicIconPath.Fill = _theme.PlaceholderForeground;
         SendArrowPath.Fill = _theme.CaretBrush;
         _popups?.ApplyTheme(_theme);
+        _trayService?.ApplyTheme(_theme);
         ApplyProviderVisuals();
         UpdatePillVisualState();
     }
@@ -739,33 +751,40 @@ public partial class MainWindow : Window
 
     private async Task HandleUrlPreviewActionAsync(string url, bool isTranslate)
     {
-        _popups?.HidePreview();
-        _typingOverlay?.ClearWithLaunchWarp();
+        try
+        {
+            _popups?.HidePreview();
+            _typingOverlay?.ClearWithLaunchWarp();
 
-        WebPageFetchResult fetched = await WebPageContentFetcher.FetchReadableTextAsync(url);
+            WebPageFetchResult fetched = await WebPageContentFetcher.FetchReadableTextAsync(url);
 
-        string prompt;
-        if (fetched.Success && !string.IsNullOrWhiteSpace(fetched.PlainText))
-        {
-            string titleLine = string.IsNullOrWhiteSpace(fetched.Title) ? url : $"{fetched.Title} ({url})";
-            prompt = isTranslate
-                ? $"Aşağıdaki web sayfasının içeriğini doğal ve akıcı Türkçeye çevir:\nKaynak: {titleLine}\n\n{fetched.PlainText}"
-                : $"Aşağıdaki web sayfasının içeriğini maddeler halinde kısa ve net bir şekilde özetle:\nKaynak: {titleLine}\n\n{fetched.PlainText}";
-        }
-        else
-        {
-            prompt = isTranslate
-                ? $"Bu sayfayı Türkçeye çevir: {url}"
-                : $"Bu sayfayı kısa maddelerle özetle: {url}";
-        }
+            string prompt;
+            if (fetched.Success && !string.IsNullOrWhiteSpace(fetched.PlainText))
+            {
+                string titleLine = string.IsNullOrWhiteSpace(fetched.Title) ? url : $"{fetched.Title} ({url})";
+                prompt = isTranslate
+                    ? $"Aşağıdaki web sayfasının içeriğini doğal ve akıcı Türkçeye çevir:\nKaynak: {titleLine}\n\n{fetched.PlainText}"
+                    : $"Aşağıdaki web sayfasının içeriğini maddeler halinde kısa ve net bir şekilde özetle:\nKaynak: {titleLine}\n\n{fetched.PlainText}";
+            }
+            else
+            {
+                prompt = isTranslate
+                    ? $"Bu sayfayı Türkçeye çevir: {url}"
+                    : $"Bu sayfayı kısa maddelerle özetle: {url}";
+            }
 
-        if (_settings.PreferAgyQuickAnswer)
-        {
-            TriggerAgyQuickAnswer(prompt);
+            if (_settings.PreferAgyQuickAnswer)
+            {
+                TriggerAgyQuickAnswer(prompt);
+            }
+            else
+            {
+                _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
+            _trayService?.ShowBalloonTip("GeminiTaskbar", $"Bağlantı işlenemedi: {ex.Message}");
         }
     }
 
@@ -896,6 +915,7 @@ public partial class MainWindow : Window
         {
             var dialog = new SettingsWindow(_settings)
             {
+                Owner = this,
                 Topmost = true
             };
             if (dialog.ShowDialog() == true)
@@ -999,15 +1019,7 @@ public partial class MainWindow : Window
     private void IconHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        string text = PromptTextBox.Text;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            SwitchProvider(AiProviderMetadata.Next(_activeProvider), animateLogo: true);
-        }
-        else
-        {
-            DispatchSubmit(text, altPressed: false, ctrlPressed: (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control);
-        }
+        SwitchProvider(AiProviderMetadata.Next(_activeProvider), animateLogo: true);
     }
 
     private void MicButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1044,7 +1056,7 @@ public partial class MainWindow : Window
     {
         _draftAutoClearTimer?.Stop();
         if (_isShuttingDown || _isFocused || string.IsNullOrEmpty(PromptTextBox.Text) ||
-            (_popups?.IsMultilineVisible == true) || BarContextMenu.IsOpen)
+            (_popups?.IsMultilineVisible == true) || (_popups?.IsQuickAnswerVisible == true) || BarContextMenu.IsOpen)
         {
             return;
         }
@@ -1068,6 +1080,7 @@ public partial class MainWindow : Window
         _isFocused = false;
         if (!string.IsNullOrEmpty(PromptTextBox.Text) &&
             (_popups?.IsMultilineVisible != true) &&
+            (_popups?.IsQuickAnswerVisible != true) &&
             !BarContextMenu.IsOpen)
         {
             _draftAutoClearTimer?.Stop();

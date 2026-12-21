@@ -71,7 +71,7 @@ public sealed class AnimatedInputOverlay
     {
         _textBox = textBox;
         _fxCanvas = fxCanvas;
-        _maskBackgroundBrush = maskBackgroundBrush;
+        _maskBackgroundBrush = NormalizeMaskBrush(maskBackgroundBrush);
         _sparkAccentBrush = sparkAccentBrush;
         _caretBrush = caretBrush;
 
@@ -95,8 +95,6 @@ public sealed class AnimatedInputOverlay
         {
             _isFocused = true;
             ApplyCaretMode();
-            UpdateSmoothCaret(animate: false);
-            StartCaretBlink();
         };
         _textBox.LostKeyboardFocus += (_, _) =>
         {
@@ -121,11 +119,24 @@ public sealed class AnimatedInputOverlay
 
     public void UpdateThemeBrushes(Brush maskBackgroundBrush, Brush sparkAccentBrush, Brush caretBrush)
     {
-        _maskBackgroundBrush = maskBackgroundBrush;
+        _maskBackgroundBrush = NormalizeMaskBrush(maskBackgroundBrush);
         _sparkAccentBrush = sparkAccentBrush;
         _caretBrush = caretBrush;
         _smoothCaret.Fill = caretBrush;
         ApplyCaretMode();
+    }
+
+    private static Brush NormalizeMaskBrush(Brush brush)
+    {
+        if (brush is GradientBrush gradient && gradient.GradientStops.Count > 0)
+        {
+            var stops = gradient.GradientStops;
+            var solid = new SolidColorBrush(stops[stops.Count / 2].Color);
+            solid.Freeze();
+            return solid;
+        }
+
+        return brush;
     }
 
     /// <summary>
@@ -140,19 +151,15 @@ public sealed class AnimatedInputOverlay
         }
 
         var snapshotText = _textBox.Text;
-        var rects = CaptureVisibleCharRects(snapshotText);
+        var visibleChars = CaptureVisibleCharRects(snapshotText);
         SetTextSilently(string.Empty);
 
-        int count = Math.Min(snapshotText.Length, MaxAnimatedBatch);
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < visibleChars.Count; i++)
         {
-            char ch = snapshotText[i];
-            if (char.IsWhiteSpace(ch) || i >= rects.Count) continue;
-
-            var r = rects[i];
-            if (r.IsEmpty) continue;
+            var (ch, r) = visibleChars[i];
+            if (char.IsWhiteSpace(ch) || r.IsEmpty) continue;
 
             var scale = new ScaleTransform(1.0, 1.0);
             var translate = new TranslateTransform(0, 0);
@@ -198,20 +205,15 @@ public sealed class AnimatedInputOverlay
         }
 
         var snapshotText = _textBox.Text;
-        var rects = CaptureVisibleCharRects(snapshotText);
+        var visibleChars = CaptureVisibleCharRects(snapshotText);
         SetTextSilently(string.Empty);
 
         var rng = new Random(snapshotText.Length * 31 + Environment.TickCount);
-        int animated = 0;
 
-        for (int i = 0; i < snapshotText.Length && animated < MaxAnimatedBatch; i++)
+        for (int i = 0; i < visibleChars.Count; i++)
         {
-            char ch = snapshotText[i];
-            if (char.IsWhiteSpace(ch) || i >= rects.Count) continue;
-            var r = rects[i];
-            if (r.IsEmpty) continue;
-
-            animated++;
+            var (ch, r) = visibleChars[i];
+            if (char.IsWhiteSpace(ch) || r.IsEmpty) continue;
 
             // Rapid shrink-out of the character itself
             var charScale = new ScaleTransform(1, 1);
@@ -291,14 +293,14 @@ public sealed class AnimatedInputOverlay
         }
 
         var snapshotText = _textBox.Text;
-        var rects = CaptureVisibleCharRects(snapshotText);
+        var visibleChars = CaptureVisibleCharRects(snapshotText);
         SetTextSilently(string.Empty);
 
-        for (int i = 0; i < Math.Min(snapshotText.Length, MaxAnimatedBatch); i++)
+        for (int i = 0; i < visibleChars.Count; i++)
         {
-            char ch = snapshotText[i];
-            if (char.IsWhiteSpace(ch) || i >= rects.Count || rects[i].IsEmpty) continue;
-            SpawnBounceDropGlyph(ch, rects[i], i, delayMs: i * 16);
+            var (ch, r) = visibleChars[i];
+            if (char.IsWhiteSpace(ch) || r.IsEmpty) continue;
+            SpawnBounceDropGlyph(ch, r, i, delayMs: i * 16);
         }
     }
 
@@ -613,23 +615,23 @@ public sealed class AnimatedInputOverlay
         return new Rect(leading.Left, leading.Top, width, leading.Height);
     }
 
-    private List<Rect> CaptureVisibleCharRects(string text)
+    private List<(char Char, Rect Rect)> CaptureVisibleCharRects(string text)
     {
-        var rects = new List<Rect>(text.Length);
-        int limit = Math.Min(text.Length, MaxAnimatedBatch + 16);
-        for (int i = 0; i < limit; i++)
+        var visible = new List<(char, Rect)>(Math.Min(text.Length, MaxAnimatedBatch));
+        int startIndex = Math.Max(0, _textBox.GetCharacterIndexFromPoint(new Point(2, 6), snapToText: true) - 2);
+        int limit = Math.Min(text.Length, startIndex + MaxAnimatedBatch + 16);
+        for (int i = startIndex; i < limit && visible.Count < MaxAnimatedBatch; i++)
         {
+            char ch = text[i];
+            if (char.IsWhiteSpace(ch)) continue;
+
             var r = GetSingleCharRect(i);
             if (!r.IsEmpty && r.Right >= 0 && r.Left <= _textBox.ActualWidth + 10)
             {
-                rects.Add(r);
-            }
-            else
-            {
-                rects.Add(Rect.Empty);
+                visible.Add((ch, r));
             }
         }
-        return rects;
+        return visible;
     }
 
     private TextBlock CreateGlyph(char ch, double left, double top, Transform transform)

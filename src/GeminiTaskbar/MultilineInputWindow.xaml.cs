@@ -61,10 +61,50 @@ public partial class MultilineInputWindow : Window
         EditorTextBox.Foreground = palette.TextForeground;
         EditorTextBox.CaretBrush = palette.CaretBrush;
         FooterHintText.Foreground = palette.PopupMutedText;
-        SendButton.Background = palette.PopupAccentBrush;
-        SendButton.Foreground = palette.IsDark
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x14, 0x17, 0x20))
+
+        Resources["ScrollThumbBrush"] = palette.IsDark
+            ? CreateFrozenBrush(0x50, 0xFF, 0xFF, 0xFF)
+            : CreateFrozenBrush(0x4A, 0x1A, 0x20, 0x2C);
+        Resources["ScrollThumbHoverBrush"] = palette.IsDark
+            ? CreateFrozenBrush(0x85, 0xFF, 0xFF, 0xFF)
+            : CreateFrozenBrush(0x7A, 0x1A, 0x20, 0x2C);
+        Resources["ScrollThumbDragBrush"] = palette.PopupAccentBrush;
+
+        System.Windows.Media.Color accentColor = palette.PopupAccentBrush is SolidColorBrush scb
+            ? scb.Color
+            : (palette.IsDark
+                ? System.Windows.Media.Color.FromRgb(0x7A, 0xA2, 0xF7)
+                : System.Windows.Media.Color.FromRgb(0x1A, 0x73, 0xE8));
+
+        double luminance = (0.299 * accentColor.R + 0.587 * accentColor.G + 0.114 * accentColor.B) / 255.0;
+        bool useDarkText = luminance > 0.55;
+
+        Resources["SendButtonBgBrush"] = CreateFrozenBrush(accentColor.A, accentColor.R, accentColor.G, accentColor.B);
+        Resources["SendButtonHoverBrush"] = AdjustBrightness(accentColor, palette.IsDark ? 0.14 : -0.10);
+        Resources["SendButtonPressedBrush"] = AdjustBrightness(accentColor, palette.IsDark ? -0.10 : -0.20);
+        Resources["SendButtonFgBrush"] = useDarkText
+            ? CreateFrozenBrush(0xFF, 0x14, 0x17, 0x20)
             : System.Windows.Media.Brushes.White;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static SolidColorBrush AdjustBrightness(System.Windows.Media.Color color, double delta)
+    {
+        static byte Shift(byte channel, double d)
+        {
+            double v = d >= 0
+                ? channel + (255 - channel) * d
+                : channel * (1.0 + d);
+            return (byte)Math.Clamp((int)Math.Round(v), 0, 255);
+        }
+
+        return CreateFrozenBrush(color.A, Shift(color.R, delta), Shift(color.G, delta), Shift(color.B, delta));
     }
 
     public void ApplyProvider(AiProvider provider, bool isDark)

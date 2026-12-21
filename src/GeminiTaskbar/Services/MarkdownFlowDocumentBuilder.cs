@@ -320,7 +320,8 @@ public static partial class MarkdownFlowDocumentBuilder
             BorderBrush = palette.PopupCodeBorder,
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
-            Focusable = false
+            Focusable = false,
+            Template = BuildFlatButtonTemplate(palette.PopupButtonHoverBackground)
         };
         copyBtn.Click += (_, _) =>
         {
@@ -340,7 +341,10 @@ public static partial class MarkdownFlowDocumentBuilder
                 resetTimer.Tick += (_, _) =>
                 {
                     resetTimer.Stop();
-                    copyBtn.Content = "Kopyala";
+                    if (copyBtn.IsLoaded)
+                    {
+                        copyBtn.Content = "Kopyala";
+                    }
                 };
                 resetTimer.Start();
             }
@@ -386,6 +390,30 @@ public static partial class MarkdownFlowDocumentBuilder
         };
 
         return new BlockUIContainer(border) { Margin = new Thickness(0) };
+    }
+
+    private static ControlTemplate BuildFlatButtonTemplate(Brush hoverBackground)
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var borderFactory = new FrameworkElementFactory(typeof(Border), "BtnBorder");
+        borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+        borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+        borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+        borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+
+        var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+        contentFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(contentFactory);
+
+        template.VisualTree = borderFactory;
+
+        var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, hoverBackground, "BtnBorder"));
+        template.Triggers.Add(hoverTrigger);
+
+        return template;
     }
 
     private static void AppendInlines(InlineCollection inlines, string text, BarThemePalette palette)

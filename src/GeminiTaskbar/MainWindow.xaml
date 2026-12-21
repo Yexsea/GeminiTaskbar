@@ -20,11 +20,17 @@
         PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
+        <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#F223252D" />
+        <SolidColorBrush x:Key="MenuBorderBrush" Color="#FF454856" />
+        <SolidColorBrush x:Key="MenuTextBrush" Color="#FFF3F5FA" />
+        <SolidColorBrush x:Key="MenuHighlightBrush" Color="#FF383B47" />
+        <SolidColorBrush x:Key="MenuSeparatorBrush" Color="#FF424552" />
+
         <Style x:Key="DarkContextMenuStyle" TargetType="ContextMenu">
-            <Setter Property="Background" Value="#F223252D" />
-            <Setter Property="BorderBrush" Value="#FF454856" />
+            <Setter Property="Background" Value="{DynamicResource MenuSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MenuBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#FFF3F5FA" />
+            <Setter Property="Foreground" Value="{DynamicResource MenuTextBrush}" />
             <Setter Property="Padding" Value="4" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -45,7 +51,7 @@
         </Style>
 
         <Style x:Key="DarkMenuItemStyle" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#FFF3F5FA" />
+            <Setter Property="Foreground" Value="{DynamicResource MenuTextBrush}" />
             <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="Padding" Value="10,6" />
@@ -92,8 +98,8 @@
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Focusable="False"
                                    PopupAnimation="Fade">
-                                <Border Background="#F223252D"
-                                        BorderBrush="#FF454856"
+                                <Border Background="{DynamicResource MenuSurfaceBrush}"
+                                        BorderBrush="{DynamicResource MenuBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="9"
                                         Padding="4">
@@ -112,7 +118,7 @@
                                 <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#FF383B47" />
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#FF888888" />
@@ -128,7 +134,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
-                        <Border Height="1" Background="#FF424552" />
+                        <Border Height="1" Background="{DynamicResource MenuSeparatorBrush}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

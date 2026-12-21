@@ -96,6 +96,48 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void ApplyTheme(BarThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+        if (_disposed)
+        {
+            return;
+        }
+
+        void Apply()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var hoverBg = palette.IsDark
+                ? CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF)
+                : CreateFrozenBrush(0x18, 0x10, 0x18, 0x28);
+            var separatorBrush = palette.IsDark
+                ? CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF)
+                : CreateFrozenBrush(0x22, 0x10, 0x18, 0x28);
+
+            ApplyMenuStyling(
+                palette.PopupSurface,
+                palette.PopupBorder,
+                palette.TextForeground,
+                hoverBg,
+                separatorBrush,
+                palette.PopupAccentBrush,
+                palette.IsDark);
+        }
+
+        if (_dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(Apply);
+        }
+    }
+
     public void ShowBalloonTip(string title, string text, int timeoutMs = 3000)
     {
         if (_disposed || !_iconAdded)
@@ -227,20 +269,14 @@ public sealed class TrayIconService : IDisposable
         NativeMethods.SetForegroundWindow(_messageWindow.Handle);
         _contextMenu.Placement = PlacementMode.MousePoint;
         _contextMenu.IsOpen = true;
+        _ = PostMessage(_messageWindow.Handle, WmNull, IntPtr.Zero, IntPtr.Zero);
     }
 
     private (ContextMenu Menu, MenuItem StartWithWindowsItem) BuildContextMenu(bool startWithWindows)
     {
-        var bg = CreateFrozenBrush(0xF2, 0x20, 0x22, 0x29);
-        var border = CreateFrozenBrush(0xFF, 0x3D, 0x41, 0x4E);
-        var fg = CreateFrozenBrush(0xFF, 0xF3, 0xF5, 0xFA);
-
         var menu = new ContextMenu
         {
-            Background = bg,
-            BorderBrush = border,
             BorderThickness = new Thickness(1),
-            Foreground = fg,
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
             FontSize = 12.5
         };
@@ -272,7 +308,164 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(new Separator());
         menu.Items.Add(exitItem);
 
+        // Apply initial dark theme styling immediately before ApplyTheme is called
+        ApplyMenuStylingTo(
+            menu,
+            CreateFrozenBrush(0xF2, 0x20, 0x22, 0x29),
+            CreateFrozenBrush(0xFF, 0x3D, 0x41, 0x4E),
+            CreateFrozenBrush(0xFF, 0xF3, 0xF5, 0xFA),
+            CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF),
+            CreateFrozenBrush(0x28, 0xFF, 0xFF, 0xFF),
+            CreateFrozenBrush(0xFF, 0x7A, 0xA2, 0xF7),
+            isDark: true);
+
         return (menu, startItem);
+    }
+
+    private void ApplyMenuStyling(
+        Brush background,
+        Brush borderBrush,
+        Brush foreground,
+        Brush hoverBackground,
+        Brush separatorBrush,
+        Brush accentBrush,
+        bool isDark)
+    {
+        ApplyMenuStylingTo(_contextMenu, background, borderBrush, foreground, hoverBackground, separatorBrush, accentBrush, isDark);
+    }
+
+    private static void ApplyMenuStylingTo(
+        ContextMenu menu,
+        Brush background,
+        Brush borderBrush,
+        Brush foreground,
+        Brush hoverBackground,
+        Brush separatorBrush,
+        Brush accentBrush,
+        bool isDark)
+    {
+        menu.Background = background;
+        menu.BorderBrush = borderBrush;
+        menu.Foreground = foreground;
+
+        // Custom ContextMenu template without Aero gutter
+        var menuBorderFactory = new FrameworkElementFactory(typeof(Border));
+        menuBorderFactory.SetValue(Border.BackgroundProperty, background);
+        menuBorderFactory.SetValue(Border.BorderBrushProperty, borderBrush);
+        menuBorderFactory.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        menuBorderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        menuBorderFactory.SetValue(Border.PaddingProperty, new Thickness(4));
+        menuBorderFactory.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+
+        var itemsHostFactory = new FrameworkElementFactory(typeof(StackPanel));
+        itemsHostFactory.SetValue(Panel.IsItemsHostProperty, true);
+        itemsHostFactory.SetValue(System.Windows.Input.KeyboardNavigation.DirectionalNavigationProperty,
+            System.Windows.Input.KeyboardNavigationMode.Cycle);
+        menuBorderFactory.AppendChild(itemsHostFactory);
+
+        menu.Template = new ControlTemplate(typeof(ContextMenu))
+        {
+            VisualTree = menuBorderFactory
+        };
+
+        // Custom MenuItem style with crisp hover & checkmark
+        var itemStyle = new Style(typeof(MenuItem));
+        itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, foreground));
+        itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        itemStyle.Setters.Add(new Setter(Control.FontFamilyProperty, new FontFamily("Segoe UI Variable Text, Segoe UI")));
+        itemStyle.Setters.Add(new Setter(Control.FontSizeProperty, 12.5));
+        itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 6, 12, 6)));
+        itemStyle.Setters.Add(new Setter(Control.CursorProperty, System.Windows.Input.Cursors.Hand));
+        itemStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
+
+        var rootBorder = new FrameworkElementFactory(typeof(Border), "ItemBorder");
+        rootBorder.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        rootBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+        rootBorder.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        rootBorder.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 1, 0, 1));
+        rootBorder.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var colCheck = new FrameworkElementFactory(typeof(ColumnDefinition));
+        colCheck.SetValue(ColumnDefinition.WidthProperty, new GridLength(20));
+        var colHeader = new FrameworkElementFactory(typeof(ColumnDefinition));
+        colHeader.SetValue(ColumnDefinition.WidthProperty, new GridLength(1, GridUnitType.Star));
+        grid.AppendChild(colCheck);
+        grid.AppendChild(colHeader);
+
+        var checkMark = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path), "CheckMark");
+        checkMark.SetValue(Grid.ColumnProperty, 0);
+        checkMark.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 1,4.8 L 3.8,7.6 L 9,1.8"));
+        checkMark.SetValue(System.Windows.Shapes.Shape.StrokeProperty, accentBrush);
+        checkMark.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.7);
+        checkMark.SetValue(System.Windows.Shapes.Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        checkMark.SetValue(System.Windows.Shapes.Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        checkMark.SetValue(System.Windows.Shapes.Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+        checkMark.SetValue(FrameworkElement.WidthProperty, 10.0);
+        checkMark.SetValue(FrameworkElement.HeightProperty, 9.0);
+        checkMark.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        checkMark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        checkMark.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+        grid.AppendChild(checkMark);
+
+        var contentPresenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        contentPresenter.SetValue(Grid.ColumnProperty, 1);
+        contentPresenter.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+        contentPresenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
+        contentPresenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        grid.AppendChild(contentPresenter);
+
+        rootBorder.AppendChild(grid);
+
+        var itemTemplate = new ControlTemplate(typeof(MenuItem))
+        {
+            VisualTree = rootBorder
+        };
+
+        var hoverTrigger = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, hoverBackground, "ItemBorder"));
+        hoverTrigger.Setters.Add(new Setter(Control.ForegroundProperty,
+            isDark ? CreateFrozenBrush(0xFF, 0xFF, 0xFF, 0xFF) : CreateFrozenBrush(0xFF, 0x0B, 0x10, 0x1A)));
+        itemTemplate.Triggers.Add(hoverTrigger);
+
+        var checkedTrigger = new Trigger { Property = MenuItem.IsCheckedProperty, Value = true };
+        checkedTrigger.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "CheckMark"));
+        itemTemplate.Triggers.Add(checkedTrigger);
+
+        var disabledTrigger = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        disabledTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
+        itemTemplate.Triggers.Add(disabledTrigger);
+
+        itemStyle.Setters.Add(new Setter(Control.TemplateProperty, itemTemplate));
+
+        // Custom Separator style
+        var sepStyle = new Style(typeof(Separator));
+        sepStyle.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
+        var sepLine = new FrameworkElementFactory(typeof(Border));
+        sepLine.SetValue(FrameworkElement.HeightProperty, 1.0);
+        sepLine.SetValue(FrameworkElement.MarginProperty, new Thickness(8, 4, 8, 4));
+        sepLine.SetValue(Border.BackgroundProperty, separatorBrush);
+        sepStyle.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(Separator))
+        {
+            VisualTree = sepLine
+        }));
+
+        menu.Resources[typeof(MenuItem)] = itemStyle;
+        menu.Resources[typeof(Separator)] = sepStyle;
+
+        // Refresh existing MenuItem/Separator foregrounds cleanly
+        foreach (object item in menu.Items)
+        {
+            if (item is MenuItem mi)
+            {
+                mi.Style = itemStyle;
+                mi.Foreground = foreground;
+            }
+            else if (item is Separator sep)
+            {
+                sep.Style = sepStyle;
+            }
+        }
     }
 
     private static (IntPtr Handle, bool OwnsHandle) LoadTrayIconHandle()
@@ -371,6 +564,11 @@ public sealed class TrayIconService : IDisposable
         int cxDesired,
         int cyDesired,
         uint fuLoad);
+
+    private const uint WmNull = 0x0000;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern IntPtr LoadIcon(IntPtr hInstance, IntPtr lpIconName);

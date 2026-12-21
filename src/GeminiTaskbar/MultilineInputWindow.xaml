@@ -16,6 +16,14 @@
         TextOptions.TextRenderingMode="Grayscale">
 
     <Window.Resources>
+        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#50FFFFFF" />
+        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#85FFFFFF" />
+        <SolidColorBrush x:Key="ScrollThumbDragBrush" Color="#FF7AA2F7" />
+        <SolidColorBrush x:Key="SendButtonBgBrush" Color="#FF7AA2F7" />
+        <SolidColorBrush x:Key="SendButtonHoverBrush" Color="#FF95B6FA" />
+        <SolidColorBrush x:Key="SendButtonPressedBrush" Color="#FF648EE8" />
+        <SolidColorBrush x:Key="SendButtonFgBrush" Color="#FF141720" />
+
         <Style x:Key="SleekScrollBarThumbStyle" TargetType="{x:Type Thumb}">
             <Setter Property="OverridesDefaultStyle" Value="True" />
             <Setter Property="IsTabStop" Value="False" />
@@ -24,14 +32,14 @@
                     <ControlTemplate TargetType="{x:Type Thumb}">
                         <Border x:Name="ThumbBorder"
                                 CornerRadius="2.5"
-                                Background="#50FFFFFF"
+                                Background="{DynamicResource ScrollThumbBrush}"
                                 Margin="1,2" />
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#85FFFFFF" />
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#FF7AA2F7" />
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ScrollThumbDragBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -62,8 +70,8 @@
         </Style>
 
         <Style x:Key="SendPillButtonStyle" TargetType="{x:Type Button}">
-            <Setter Property="Background" Value="#FF7AA2F7" />
-            <Setter Property="Foreground" Value="#FF141720" />
+            <Setter Property="Background" Value="{DynamicResource SendButtonBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SendButtonFgBrush}" />
             <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -83,10 +91,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#FF95B6FA" />
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource SendButtonHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#FF648EE8" />
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource SendButtonPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

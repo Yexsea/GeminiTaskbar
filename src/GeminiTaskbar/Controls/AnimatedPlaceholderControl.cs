@@ -108,7 +108,6 @@ public sealed class AnimatedPlaceholderControl : Grid
         bool forceRestart = false)
     {
         var nextPhrases = phrases.Count > 0 ? phrases : ["Gemini'ye sor..."];
-        bool sameList = _phrases.Count == nextPhrases.Count && _phrases.SequenceEqual(nextPhrases);
 
         _phrases = nextPhrases;
         _displayDurationMs = Math.Clamp(displayDurationMs, 1000, 600000);

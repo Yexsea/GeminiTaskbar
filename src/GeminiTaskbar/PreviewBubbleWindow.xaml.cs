@@ -21,7 +21,8 @@ public partial class PreviewBubbleWindow : Window
 
     private static readonly SolidColorBrush HoverOverlayBrush = CreateFrozenBrush(0x14, 0xFF, 0xFF, 0xFF);
     private static readonly SolidColorBrush DefaultHintBrush = CreateFrozenBrush(0xA6, 0xB4, 0xC0, 0xD6);
-    private static readonly SolidColorBrush CopiedHintBrush = CreateFrozenBrush(0xFF, 0x7E, 0xE7, 0x87);
+    private static readonly SolidColorBrush CopiedHintDarkBrush = CreateFrozenBrush(0xFF, 0x7E, 0xE7, 0x87);
+    private static readonly SolidColorBrush CopiedHintLightBrush = CreateFrozenBrush(0xFF, 0x13, 0x73, 0x33);
 
     private readonly DispatcherTimer _copiedResetTimer;
     private IntPtr _hwnd;
@@ -29,6 +30,7 @@ public partial class PreviewBubbleWindow : Window
     private long _animGeneration;
     private bool _isHiding;
     private bool _allowClose;
+    private bool _isDark = true;
     private System.Windows.Media.Brush _defaultHintBrush = DefaultHintBrush;
     private System.Windows.Media.Brush _hoverOverlayBrush = HoverOverlayBrush;
 
@@ -66,6 +68,7 @@ public partial class PreviewBubbleWindow : Window
     {
         ArgumentNullException.ThrowIfNull(palette);
 
+        _isDark = palette.IsDark;
         CardBorder.Background = palette.PopupSurface;
         CardBorder.BorderBrush = palette.PopupBorder;
         PrimaryResultText.Foreground = palette.TextForeground;
@@ -320,7 +323,7 @@ public partial class PreviewBubbleWindow : Window
         {
             System.Windows.Clipboard.SetText(_currentResult.CopyText);
             SecondaryHintText.Text = "Kopyalandı ✓";
-            SecondaryHintText.Foreground = CopiedHintBrush;
+            SecondaryHintText.Foreground = _isDark ? CopiedHintDarkBrush : CopiedHintLightBrush;
             _copiedResetTimer.Stop();
             _copiedResetTimer.Start();
         }
