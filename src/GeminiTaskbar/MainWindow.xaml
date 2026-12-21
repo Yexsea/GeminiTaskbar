@@ -16,7 +16,8 @@
         SnapsToDevicePixels="False"
         TextOptions.TextRenderingMode="Grayscale"
         TextOptions.TextFormattingMode="Ideal"
-        RenderOptions.ClearTypeHint="Enabled">
+        RenderOptions.ClearTypeHint="Enabled"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <Window.Resources>
         <Style x:Key="DarkContextMenuStyle" TargetType="ContextMenu">
@@ -147,7 +148,7 @@
           MouseEnter="PillBorder_MouseEnter"
           MouseLeave="PillBorder_MouseLeave"
           MouseMove="RootPillGrid_MouseMove"
-          MouseLeftButtonDown="PillBorder_MouseLeftButtonDown">
+          PreviewMouseLeftButtonDown="PillBorder_PreviewMouseLeftButtonDown">
 
         <!-- Outer Base Pill Surface -->
         <Border x:Name="PillBorder"
@@ -297,7 +298,7 @@
                                 HorizontalAlignment="Center"
                                 RenderTransformOrigin="0.5,0.5"
                                 Cursor="Hand"
-                                ToolTip="Sesle sor (Gemini Dikte)"
+                                ToolTip="Sesle yaz (Win+H Windows Dikte)"
                                 MouseEnter="ActionButton_MouseEnter"
                                 MouseLeave="ActionButton_MouseLeave"
                                 MouseLeftButtonDown="MicButton_MouseLeftButtonDown">
