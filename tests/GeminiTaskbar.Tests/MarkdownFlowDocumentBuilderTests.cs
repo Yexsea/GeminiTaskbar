@@ -57,6 +57,26 @@ public sealed class MarkdownFlowDocumentBuilderTests
         Assert.Equal("print('merhaba')\nprint('dünya')", blocks[0].Content);
     }
 
+    [Fact]
+    public void ParseBlocks_ParsesBlockquotesAndHorizontalRules()
+    {
+        const string markdown = """
+            > Alıntı satırı 1
+            > Alıntı satırı 2
+
+            ---
+
+            Normal ~~üstçizili~~ metin
+            """;
+
+        IReadOnlyList<MarkdownBlock> blocks = MarkdownFlowDocumentBuilder.ParseBlocks(markdown);
+
+        Assert.Equal(3, blocks.Count);
+        Assert.Equal(new MarkdownBlock(MarkdownBlockKind.Blockquote, "Alıntı satırı 1\nAlıntı satırı 2"), blocks[0]);
+        Assert.Equal(new MarkdownBlock(MarkdownBlockKind.HorizontalRule, string.Empty), blocks[1]);
+        Assert.Equal(new MarkdownBlock(MarkdownBlockKind.Paragraph, "Normal ~~üstçizili~~ metin"), blocks[2]);
+    }
+
     [Theory]
     [InlineData("gpt-5.1-codex-mini", "GPT-5.1 Mini")]
     [InlineData("gemini-4-hydrogen-low", "Hydrogen Low")]
