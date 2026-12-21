@@ -32,6 +32,7 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
+AppMutex=Local\Yakishi_GeminiTaskbar_SingleInstance
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -69,3 +70,62 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait 
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: files; Name: "{userstartup}\GeminiTaskbar.lnk"
+
+[Code]
+function TryParseOriginalMode(const JsonText: string; var Mode: Cardinal): Boolean;
+var
+  KeyPos, ColonPos, StartPos, EndPos: Integer;
+  NumStr: string;
+  Ch: Char;
+begin
+  Result := False;
+  KeyPos := Pos('"OriginalMode"', JsonText);
+  if KeyPos = 0 then Exit;
+
+  ColonPos := Pos(':', Copy(JsonText, KeyPos, Length(JsonText) - KeyPos + 1));
+  if ColonPos = 0 then Exit;
+
+  StartPos := KeyPos + ColonPos;
+  while (StartPos <= Length(JsonText)) and
+        ((JsonText[StartPos] = ' ') or (JsonText[StartPos] = #9) or
+         (JsonText[StartPos] = #13) or (JsonText[StartPos] = #10)) do
+    StartPos := StartPos + 1;
+
+  EndPos := StartPos;
+  while EndPos <= Length(JsonText) do
+  begin
+    Ch := JsonText[EndPos];
+    if (Ch >= '0') and (Ch <= '9') then
+      EndPos := EndPos + 1
+    else
+      Break;
+  end;
+
+  if EndPos = StartPos then Exit;
+  NumStr := Copy(JsonText, StartPos, EndPos - StartPos);
+  Mode := StrToIntDef(NumStr, 0);
+  Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  BackupPath: string;
+  JsonAnsi: AnsiString;
+  OriginalMode: Cardinal;
+begin
+  if CurUninstallStep <> usPostUninstall then Exit;
+
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#MyAppName}');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', '{#MyAppName}');
+
+  BackupPath := ExpandConstant('{localappdata}\Yakishi\GeminiTaskbar\search_slot_backup.json');
+  if FileExists(BackupPath) then
+  begin
+    if LoadStringFromFile(BackupPath, JsonAnsi) and TryParseOriginalMode(string(JsonAnsi), OriginalMode) then
+    begin
+      RegWriteDWordValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Search', 'SearchboxTaskbarMode', OriginalMode);
+    end;
+    DeleteFile(BackupPath);
+  end;
+end;

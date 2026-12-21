@@ -27,10 +27,20 @@ if (-not $iscc) {
 }
 
 if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
-if (Test-Path $distDir) { Remove-Item $distDir -Recurse -Force }
 New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
+$outputExe = Join-Path $distDir "GeminiTaskbar-Setup-$Version.exe"
+if (Test-Path $outputExe) { Remove-Item $outputExe -Force }
+
+$solutionPath = Join-Path $repoRoot "GeminiTaskbar.sln"
+Write-Host "Running tests..." -ForegroundColor Cyan
+dotnet test $solutionPath -c Release
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet test failed with exit code $LASTEXITCODE"
+}
+
+$numericVersion = ($Version -split '-', 2)[0]
 $selfContained = if ($FrameworkDependent) { "false" } else { "true" }
 Write-Host "Publishing GeminiTaskbar ($Version, self-contained=$selfContained)..." -ForegroundColor Cyan
 
@@ -44,6 +54,8 @@ dotnet publish $projectPath `
     -p:DebugType=none `
     -p:DebugSymbols=false `
     -p:Version=$Version `
+    -p:FileVersion=$numericVersion `
+    -p:AssemblyVersion=$numericVersion `
     -o $stagingDir
 
 if ($LASTEXITCODE -ne 0) {
@@ -56,7 +68,6 @@ if ($LASTEXITCODE -ne 0) {
     throw "ISCC.exe failed with exit code $LASTEXITCODE"
 }
 
-$outputExe = Join-Path $distDir "GeminiTaskbar-Setup-$Version.exe"
 if (-not (Test-Path $outputExe)) {
     throw "Expected installer was not created at $outputExe"
 }
