@@ -1,0 +1,377 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using GeminiTaskbar.Interop;
+
+namespace GeminiTaskbar.Services;
+
+public sealed record TaskbarSnapshot(
+    PixelRect BarRect,
+    PixelRect TaskbarRect,
+    PixelRect MonitorBounds,
+    PixelRect WorkArea,
+    double DpiScale,
+    bool ShouldBeVisible,
+    bool UsingNativeSearchSlot,
+    IntPtr TaskbarHwnd);
+
+public sealed class TaskbarTrackerService : IDisposable
+{
+    private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _reconcileTimer;
+    private readonly NativeMethods.WinEventDelegate _winEventCallback;
+
+    private IntPtr _foregroundHook;
+    private IntPtr _locationHook;
+    private IntPtr _showHideHook;
+
+    private IntPtr _ownHwnd;
+    private IntPtr _cachedTaskbarHwnd;
+    private AutomationElement? _cachedSearchButton;
+    private AutomationElement? _cachedStartButton;
+
+    private TaskbarSnapshot? _lastSnapshot;
+    private int _refreshInFlight;
+    private bool _disposed;
+
+    public event Action<TaskbarSnapshot>? LayoutChanged;
+    public event Action? TaskbarActivated;
+
+    public TaskbarSnapshot? CurrentSnapshot => _lastSnapshot;
+
+    public TaskbarTrackerService(Dispatcher dispatcher)
+    {
+        _dispatcher = dispatcher;
+        _winEventCallback = OnWinEvent;
+
+        _reconcileTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(350)
+        };
+        _reconcileTimer.Tick += (_, _) => RequestRefresh();
+    }
+
+    public void Start(IntPtr ownHwnd)
+    {
+        _ownHwnd = ownHwnd;
+
+        const uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
+        _foregroundHook = NativeMethods.SetWinEventHook(
+            NativeMethods.EVENT_SYSTEM_FOREGROUND,
+            NativeMethods.EVENT_SYSTEM_FOREGROUND,
+            IntPtr.Zero,
+            _winEventCallback,
+            0,
+            0,
+            flags);
+
+        _showHideHook = NativeMethods.SetWinEventHook(
+            NativeMethods.EVENT_OBJECT_SHOW,
+            NativeMethods.EVENT_OBJECT_HIDE,
+            IntPtr.Zero,
+            _winEventCallback,
+            0,
+            0,
+            flags);
+
+        _locationHook = NativeMethods.SetWinEventHook(
+            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+            NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+            IntPtr.Zero,
+            _winEventCallback,
+            0,
+            0,
+            flags);
+
+        _reconcileTimer.Start();
+        RequestRefresh(forceRebind: true);
+    }
+
+    public void ResetCacheAndRefresh()
+    {
+        _cachedTaskbarHwnd = IntPtr.Zero;
+        _cachedSearchButton = null;
+        _cachedStartButton = null;
+        RequestRefresh(forceRebind: true);
+    }
+
+    public void RequestRefresh(bool forceRebind = false)
+    {
+        if (_disposed) return;
+        if (Interlocked.Exchange(ref _refreshInFlight, 1) == 1) return;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var snapshot = CaptureSnapshot(forceRebind);
+                if (snapshot is null) return;
+
+                bool changed = _lastSnapshot is null || _lastSnapshot != snapshot;
+                _lastSnapshot = snapshot;
+
+                if (changed && !_disposed)
+                {
+                    _dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                    {
+                        if (!_disposed)
+                        {
+                            LayoutChanged?.Invoke(snapshot);
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TaskbarTracker] Refresh error: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _refreshInFlight, 0);
+            }
+        });
+    }
+
+    private void OnWinEvent(
+        IntPtr hWinEventHook,
+        uint eventType,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint dwEventThread,
+        uint dwmsEventTime)
+    {
+        if (_disposed || hwnd == IntPtr.Zero || hwnd == _ownHwnd) return;
+
+        if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
+        {
+            if (hwnd == _cachedTaskbarHwnd)
+            {
+                _dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+                {
+                    if (!_disposed) TaskbarActivated?.Invoke();
+                });
+            }
+
+            RequestRefresh();
+            return;
+        }
+
+        if (hwnd == _cachedTaskbarHwnd)
+        {
+            if (eventType == NativeMethods.EVENT_OBJECT_LOCATIONCHANGE ||
+                eventType == NativeMethods.EVENT_OBJECT_SHOW ||
+                eventType == NativeMethods.EVENT_OBJECT_HIDE)
+            {
+                RequestRefresh();
+            }
+        }
+    }
+
+    private TaskbarSnapshot? CaptureSnapshot(bool forceRebind)
+    {
+        var taskbarHwnd = NativeMethods.FindWindow("Shell_TrayWnd", null);
+        if (taskbarHwnd == IntPtr.Zero || !NativeMethods.IsWindow(taskbarHwnd))
+        {
+            return null;
+        }
+
+        if (forceRebind || taskbarHwnd != _cachedTaskbarHwnd)
+        {
+            _cachedTaskbarHwnd = taskbarHwnd;
+            _cachedSearchButton = null;
+            _cachedStartButton = null;
+        }
+
+        if (!NativeMethods.GetWindowRect(taskbarHwnd, out var tbRaw))
+        {
+            return null;
+        }
+
+        var taskbarRect = new PixelRect(tbRaw.Left, tbRaw.Top, tbRaw.Right, tbRaw.Bottom);
+
+        var monitor = NativeMethods.MonitorFromWindow(taskbarHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var monitorInfo = new NativeMethods.MONITORINFO { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        PixelRect monitorBounds;
+        PixelRect workArea;
+        if (NativeMethods.GetMonitorInfo(monitor, ref monitorInfo))
+        {
+            monitorBounds = new PixelRect(
+                monitorInfo.rcMonitor.Left,
+                monitorInfo.rcMonitor.Top,
+                monitorInfo.rcMonitor.Right,
+                monitorInfo.rcMonitor.Bottom);
+            workArea = new PixelRect(
+                monitorInfo.rcWork.Left,
+                monitorInfo.rcWork.Top,
+                monitorInfo.rcWork.Right,
+                monitorInfo.rcWork.Bottom);
+        }
+        else
+        {
+            monitorBounds = new PixelRect(0, 0, taskbarRect.Right, taskbarRect.Bottom);
+            workArea = new PixelRect(0, 0, taskbarRect.Right, taskbarRect.Top);
+        }
+
+        uint dpi = NativeMethods.GetDpiForWindow(taskbarHwnd);
+        double dpiScale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+        bool taskbarVisible = NativeMethods.IsWindowVisible(taskbarHwnd)
+                              && taskbarRect.Height >= 20
+                              && taskbarRect.Top < monitorBounds.Bottom - 4;
+
+        bool fullscreenActive = IsFullscreenBlockingTaskbar(monitorBounds, taskbarHwnd);
+
+        PixelRect barRect = default;
+        bool usingNativeSlot = false;
+
+        if (taskbarVisible)
+        {
+            var searchRect = TryReadSearchButtonRect(taskbarHwnd);
+            if (!searchRect.IsEmpty && searchRect.Width >= 80 && searchRect.Height >= 20)
+            {
+                barRect = searchRect;
+                usingNativeSlot = true;
+            }
+            else
+            {
+                var startRect = TryReadStartButtonRect(taskbarHwnd);
+                barRect = OverlayLayoutCalculator.ComputeFallbackBarRect(startRect, taskbarRect, dpiScale);
+            }
+        }
+
+        bool shouldBeVisible = taskbarVisible && !fullscreenActive && !barRect.IsEmpty;
+
+        return new TaskbarSnapshot(
+            BarRect: barRect,
+            TaskbarRect: taskbarRect,
+            MonitorBounds: monitorBounds,
+            WorkArea: workArea,
+            DpiScale: dpiScale,
+            ShouldBeVisible: shouldBeVisible,
+            UsingNativeSearchSlot: usingNativeSlot,
+            TaskbarHwnd: taskbarHwnd);
+    }
+
+    private PixelRect TryReadSearchButtonRect(IntPtr taskbarHwnd)
+    {
+        if (_cachedSearchButton is not null && TryGetElementRect(_cachedSearchButton, out var cachedRect))
+        {
+            return cachedRect;
+        }
+
+        _cachedSearchButton = FindTaskbarElementById(taskbarHwnd, "SearchButton");
+        if (_cachedSearchButton is not null && TryGetElementRect(_cachedSearchButton, out var rect))
+        {
+            return rect;
+        }
+
+        return default;
+    }
+
+    private PixelRect TryReadStartButtonRect(IntPtr taskbarHwnd)
+    {
+        if (_cachedStartButton is not null && TryGetElementRect(_cachedStartButton, out var cachedRect))
+        {
+            return cachedRect;
+        }
+
+        _cachedStartButton = FindTaskbarElementById(taskbarHwnd, "StartButton");
+        if (_cachedStartButton is not null && TryGetElementRect(_cachedStartButton, out var rect))
+        {
+            return rect;
+        }
+
+        return default;
+    }
+
+    private static AutomationElement? FindTaskbarElementById(IntPtr taskbarHwnd, string automationId)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(taskbarHwnd);
+            if (root is null) return null;
+
+            var condition = new PropertyCondition(AutomationElement.AutomationIdProperty, automationId);
+            return root.FindFirst(TreeScope.Descendants, condition);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryGetElementRect(AutomationElement element, out PixelRect rect)
+    {
+        rect = default;
+        try
+        {
+            var r = element.Current.BoundingRectangle;
+            if (r.IsEmpty || double.IsInfinity(r.Width) || double.IsInfinity(r.Height) || r.Width <= 0 || r.Height <= 0)
+            {
+                return false;
+            }
+
+            rect = new PixelRect(
+                (int)Math.Round(r.Left),
+                (int)Math.Round(r.Top),
+                (int)Math.Round(r.Right),
+                (int)Math.Round(r.Bottom));
+            return true;
+        }
+        catch (ElementNotAvailableException)
+        {
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool IsFullscreenBlockingTaskbar(PixelRect monitorBounds, IntPtr taskbarHwnd)
+    {
+        if (NativeMethods.SHQueryUserNotificationState(out var state) == 0)
+        {
+            if (state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN ||
+                state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_PRESENTATION_MODE)
+            {
+                return true;
+            }
+        }
+
+        var fg = NativeMethods.GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == _ownHwnd || fg == taskbarHwnd)
+        {
+            return false;
+        }
+
+        string cls = NativeMethods.GetWindowClassName(fg);
+        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+            or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow")
+        {
+            return false;
+        }
+
+        if (!NativeMethods.GetWindowRect(fg, out var fgRaw))
+        {
+            return false;
+        }
+
+        var fgRect = new PixelRect(fgRaw.Left, fgRaw.Top, fgRaw.Right, fgRaw.Bottom);
+        return OverlayLayoutCalculator.IsWindowFullscreen(fgRect, monitorBounds);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        _reconcileTimer.Stop();
+
+        if (_foregroundHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(_foregroundHook);
+        if (_locationHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(_locationHook);
+        if (_showHideHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(_showHideHook);
+    }
+}
