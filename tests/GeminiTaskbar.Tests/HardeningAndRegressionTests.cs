@@ -263,4 +263,36 @@ public sealed class HardeningAndRegressionTests
         string cmd = TerminalSessionLauncher.BuildPowerShellInvocationCommand("agy", ["-i", "say \"hello\""]);
         Assert.Contains("say \\\"hello\\\"", cmd);
     }
+
+    [Fact]
+    public void AgyClientService_BuildGeminiStreamInputPayload_ProducesValidUserEventJson()
+    {
+        string json = AgyClientService.BuildGeminiStreamInputPayload("Merhaba \"dünya\"\nSatır 2");
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal("user", doc.RootElement.GetProperty("event").GetString());
+        Assert.Equal("Merhaba \"dünya\"\nSatır 2", doc.RootElement.GetProperty("message").GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public void AgyClientService_AppendGeminiStreamWorkerArguments_ConfiguresStreamJsonMode()
+    {
+        var args = new List<string>();
+        AgyClientService.AppendGeminiStreamWorkerArguments(args, "gemini-helium-low");
+
+        Assert.Contains("--no-server", args);
+        Assert.Contains("--sandbox", args);
+        Assert.Contains("--input-format", args);
+        Assert.Contains("--output-format", args);
+        Assert.Contains("stream-json", args);
+        Assert.Contains("gemini-helium-low", args);
+    }
+
+    [Fact]
+    public void AgyClientService_EnsureIsolatedWorkspaceDirectory_LivesInsideTempOutsideRepo()
+    {
+        string dir = AgyClientService.EnsureIsolatedWorkspaceDirectory();
+        string tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar);
+        Assert.StartsWith(tempRoot, Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase);
+        Assert.True(Directory.Exists(dir));
+    }
 }
