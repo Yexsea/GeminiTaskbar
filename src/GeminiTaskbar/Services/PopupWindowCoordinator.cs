@@ -32,6 +32,7 @@ internal sealed class PopupWindowCoordinator
     public event Action<string, bool>? MultilineCancelledWithDraft;
 
     public bool IsQuickAnswerVisible => _quickAnswer is { Visibility: Visibility.Visible };
+    public bool HasPreservedQuickAnswer => _quickAnswer is { HasPreservedConversation: true };
     public bool IsMultilineVisible => _multilineWindow is { Visibility: Visibility.Visible };
 
     public PopupWindowCoordinator(AgyClientService agyService, Dispatcher dispatcher, BarThemePalette initialTheme)
@@ -73,19 +74,44 @@ internal sealed class PopupWindowCoordinator
         TaskbarSnapshot? snapshot,
         int gapPx,
         PixelRect? liveBarRect,
-        bool anchorAboveBar)
+        bool anchorAboveBar,
+        string? displayPrompt = null)
     {
         QuickAnswerWindow popup = EnsureQuickAnswerWindow();
         bool continueExisting = popup.HasActiveConversation && popup.CurrentProvider == provider;
 
         if (continueExisting)
         {
-            popup.ContinuePrompt(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar);
+            popup.ContinuePrompt(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar, displayPrompt);
         }
         else
         {
-            popup.StartPrompt(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar);
+            popup.StartPrompt(provider, prompt, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar, displayPrompt);
         }
+    }
+
+    public void ShowUrlQuickAnswer(
+        AiProvider provider,
+        string url,
+        bool isTranslate,
+        string model,
+        string exePath,
+        TaskbarSnapshot? snapshot,
+        int gapPx,
+        PixelRect? liveBarRect,
+        bool anchorAboveBar)
+    {
+        QuickAnswerWindow popup = EnsureQuickAnswerWindow();
+        popup.StartUrlAction(provider, url, isTranslate, model, exePath, snapshot, gapPx, liveBarRect, anchorAboveBar);
+    }
+
+    public bool ReopenPreservedQuickAnswer(
+        TaskbarSnapshot? snapshot,
+        int gapPx,
+        PixelRect? liveBarRect,
+        bool anchorAboveBar)
+    {
+        return _quickAnswer?.ReopenPreservedConversation(snapshot, gapPx, liveBarRect, anchorAboveBar) == true;
     }
 
     public void ShowPreview(

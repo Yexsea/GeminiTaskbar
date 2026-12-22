@@ -48,8 +48,9 @@ public partial class MainWindow : Window
     private IntPtr _currentTaskbarHwnd;
     private DispatcherTimer? _zOrderWatchdog;
     private DispatcherTimer? _environmentTimer;
-    private DispatcherTimer? _draftAutoClearTimer;
+    private DispatcherTimer? _debouncedSaveTimer;
     private uint _taskbarCreatedMsg;
+    private uint _focusInstanceMsg;
 
     private TaskbarSnapshot? _lastBaseSnapshot;
     private PixelRect _currentBarRect;
@@ -60,6 +61,9 @@ public partial class MainWindow : Window
     private bool _isShuttingDown;
     private bool _isSettingsOpen;
     private bool _hasActiveQuickConversation;
+    private bool _isNavigatingHistory;
+    private string? _preservedMultilineDraft;
+    private string? _preservedMultilineSingleLineKey;
     private bool _animationsSuspended;
     private bool _animationsThrottled;
     private int _lastPlaceholderHour = -1;
@@ -97,6 +101,7 @@ public partial class MainWindow : Window
 
         _hwnd = new WindowInteropHelper(this).Handle;
         _taskbarCreatedMsg = NativeMethods.RegisterWindowMessage("TaskbarCreated");
+        _focusInstanceMsg = NativeMethods.RegisterWindowMessage(App.FocusRunningInstanceMessageName);
 
         long exStyle = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
         exStyle |= NativeMethods.WS_EX_TOOLWINDOW;
@@ -107,7 +112,10 @@ public partial class MainWindow : Window
         source?.AddHook(WndProc);
 
         _globalHotkey.HotkeyPressed += OnGlobalHotkeyPressed;
-        _globalHotkey.Attach(_hwnd, _settings.EnableGlobalHotkey);
+        if (!_globalHotkey.Attach(_hwnd, _settings.EnableGlobalHotkey, _settings.GlobalHotkeyPreset) && _settings.EnableGlobalHotkey)
+        {
+            App.LogEvent($"Global hotkey '{_settings.GlobalHotkeyPreset}' could not be registered (in use by another app).");
+        }
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -181,11 +189,15 @@ public partial class MainWindow : Window
         _environmentTimer.Tick += (_, _) => RefreshEnvironmentAndPlaceholders();
         _environmentTimer.Start();
 
-        _draftAutoClearTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        _debouncedSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
-            Interval = TimeSpan.FromSeconds(10)
+            Interval = TimeSpan.FromMilliseconds(500)
         };
-        _draftAutoClearTimer.Tick += OnDraftAutoClearTick;
+        _debouncedSaveTimer.Tick += (_, _) =>
+        {
+            _debouncedSaveTimer.Stop();
+            TrySaveSettings(_settings);
+        };
 
         RefreshEnvironmentAndPlaceholders();
 
@@ -293,7 +305,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SwitchProvider(AiProvider provider, bool animateLogo)
+    private void SwitchProvider(AiProvider provider, bool animateLogo, bool debounceSave = false)
     {
         if (_activeProvider == provider && !animateLogo)
         {
@@ -303,7 +315,6 @@ public partial class MainWindow : Window
 
         _activeProvider = provider;
         _settings.ActiveProvider = AiProviderMetadata.ToKey(provider);
-        _settingsService.Save(_settings);
 
         ApplyProviderVisuals();
         SyncProviderSubmenuChecks();
@@ -313,6 +324,35 @@ public partial class MainWindow : Window
         if (animateLogo && !_animationsSuspended)
         {
             _effectsController?.PlayLogoSwapAnimation();
+        }
+
+        if (debounceSave)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+        else
+        {
+            TrySaveSettings(_settings);
+        }
+    }
+
+    private void ScheduleDebouncedSettingsSave()
+    {
+        _debouncedSaveTimer?.Stop();
+        _debouncedSaveTimer?.Start();
+    }
+
+    private bool TrySaveSettings(AppSettings settings)
+    {
+        try
+        {
+            _settingsService.Save(settings);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.LogEvent($"Settings save failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -379,9 +419,9 @@ public partial class MainWindow : Window
             item.Click += (_, _) =>
             {
                 _settings.ThemeName = key;
-                _settingsService.Save(_settings);
                 ApplyThemePalette();
                 SyncThemeSubmenuChecks();
+                TrySaveSettings(_settings);
             };
             MenuThemeSubmenu.Items.Add(item);
         }
@@ -400,6 +440,13 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (_focusInstanceMsg != 0 && (uint)msg == _focusInstanceMsg)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(FocusSearchInput);
+            return IntPtr.Zero;
+        }
+
         if (_taskbarCreatedMsg != 0 && (uint)msg == _taskbarCreatedMsg)
         {
             _currentTaskbarHwnd = IntPtr.Zero;
@@ -578,7 +625,15 @@ public partial class MainWindow : Window
         MenuStartWithWindows.IsChecked = _settings.StartWithWindows;
         MenuPreferAgy.IsChecked = _settings.PreferAgyQuickAnswer;
         _trayService?.UpdateStartWithWindowsState(_settings.StartWithWindows);
-        _globalHotkey.SetEnabled(_settings.EnableGlobalHotkey);
+
+        bool hotkeyOk = _globalHotkey.SetEnabled(_settings.EnableGlobalHotkey, _settings.GlobalHotkeyPreset);
+        if (_settings.EnableGlobalHotkey && !hotkeyOk)
+        {
+            App.LogEvent($"Global hotkey '{_settings.GlobalHotkeyPreset}' registration failed.");
+            _trayService?.ShowBalloonTip(
+                "GeminiTaskbar",
+                $"'{_settings.GlobalHotkeyPreset}' kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlar'dan farklı bir kısayol seçebilirsiniz.");
+        }
 
         _typingOverlay?.Configure(
             _settings.EnableTypingAnimations && !_animationsSuspended,
@@ -774,45 +829,61 @@ public partial class MainWindow : Window
             _popups?.HidePreview();
             _typingOverlay?.ClearWithLaunchWarp();
 
-            WebPageFetchResult fetched = await WebPageContentFetcher.FetchReadableTextAsync(url);
-
-            string prompt;
-            if (fetched.Success && !string.IsNullOrWhiteSpace(fetched.PlainText))
-            {
-                string titleLine = string.IsNullOrWhiteSpace(fetched.Title) ? url : $"{fetched.Title} ({url})";
-                prompt = isTranslate
-                    ? $"Aşağıdaki web sayfasının içeriğini doğal ve akıcı Türkçeye çevir:\nKaynak: {titleLine}\n\n{fetched.PlainText}"
-                    : $"Aşağıdaki web sayfasının içeriğini maddeler halinde kısa ve net bir şekilde özetle:\nKaynak: {titleLine}\n\n{fetched.PlainText}";
-            }
-            else
-            {
-                prompt = isTranslate
-                    ? $"Bu sayfayı Türkçeye çevir: {url}"
-                    : $"Bu sayfayı kısa maddelerle özetle: {url}";
-            }
+            string displayLabel = QuickAnswerWindow.BuildUrlDisplayLabel(url, isTranslate);
+            _promptHistory.Add(displayLabel);
 
             if (_settings.PreferAgyQuickAnswer)
             {
-                TriggerAgyQuickAnswer(prompt);
+                _isFocused = true;
+                UpdatePillVisualState();
+                UpdateInputUiState();
+                _effectsController?.PlaySuccessShimmer(ActualWidth, _animationsSuspended);
+
+                _popups?.ShowUrlQuickAnswer(
+                    _activeProvider,
+                    url,
+                    isTranslate,
+                    GetActiveProviderModel(),
+                    GetActiveProviderExePath(),
+                    _lastBaseSnapshot,
+                    _settings.OverlayGapPx,
+                    _currentBarRect.IsEmpty ? _lastBaseSnapshot?.BarRect : _currentBarRect,
+                    _settings.AnchorOverlayAboveBar);
+
+                if (!PromptTextBox.IsKeyboardFocusWithin)
+                {
+                    PromptTextBox.Focus();
+                    Keyboard.Focus(PromptTextBox);
+                }
+
+                return;
             }
-            else
-            {
-                _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
-            }
+
+            WebPageFetchResult fetched = await WebPageContentFetcher.FetchReadableTextAsync(url);
+            string prompt = QuickAnswerWindow.BuildSafeWebContentPrompt(
+                url,
+                fetched.Title,
+                fetched.Success ? fetched.PlainText : null,
+                isTranslate);
+            _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
         }
         catch (Exception ex)
         {
+            App.LogEvent($"URL action error: {ex.Message}");
             _trayService?.ShowBalloonTip("GeminiTaskbar", $"Bağlantı işlenemedi: {ex.Message}");
         }
     }
 
-    private void OnMultilineSubmitRequested(string text, bool useGeminiApp, bool startNewChat)
+    private void OnMultilineSubmitRequested(string text, bool altPressed, bool startNewChat)
     {
+        _preservedMultilineDraft = null;
+        _preservedMultilineSingleLineKey = null;
         _typingOverlay?.SetTextSilently(string.Empty);
         UpdateInputUiState();
 
-        bool routeToQuickAnswer = useGeminiApp ? !_settings.PreferAgyQuickAnswer : _settings.PreferAgyQuickAnswer;
-        if (routeToQuickAnswer)
+        // Keep Alt+Enter semantics identical to DispatchSubmit in the taskbar bar.
+        bool useQuickAnswer = altPressed ? !_settings.PreferAgyQuickAnswer : _settings.PreferAgyQuickAnswer;
+        if (useQuickAnswer)
         {
             TriggerAgyQuickAnswer(text);
         }
@@ -824,7 +895,11 @@ public partial class MainWindow : Window
 
     private void OnMultilineCancelledWithDraft(string draft, bool restoreFocus)
     {
-        _typingOverlay?.SetTextSilently(draft.Replace("\r\n", " ").Replace("\n", " "));
+        string flattened = draft.Replace("\r\n", " ").Replace("\n", " ");
+        _preservedMultilineDraft = draft.Contains('\n') ? draft : null;
+        _preservedMultilineSingleLineKey = _preservedMultilineDraft is not null ? flattened : null;
+
+        _typingOverlay?.SetTextSilently(flattened);
         if (restoreFocus)
         {
             FocusSearchInput();
@@ -926,10 +1001,10 @@ public partial class MainWindow : Window
     {
         _settings.StartWithWindows = enabled;
         _startupService.SetEnabled(enabled);
-        _settingsService.Save(_settings);
 
         MenuStartWithWindows.IsChecked = enabled;
         _trayService?.UpdateStartWithWindowsState(enabled);
+        TrySaveSettings(_settings);
     }
 
     private void OpenSettingsDialog()
@@ -947,9 +1022,9 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() == true)
             {
                 AppSettings updated = dialog.ResultSettings;
-                _settingsService.Save(updated);
                 _startupService.SetEnabled(updated.StartWithWindows);
                 ApplySettings(updated, forceRestartPlaceholders: true);
+                TrySaveSettings(updated);
             }
         }
         finally
@@ -981,7 +1056,11 @@ public partial class MainWindow : Window
         _zOrderWatchdog?.Stop();
         _environmentTimer?.Stop();
         _expandController?.Stop();
-        _draftAutoClearTimer?.Stop();
+        if (_debouncedSaveTimer is { IsEnabled: true })
+        {
+            _debouncedSaveTimer.Stop();
+            TrySaveSettings(_settings);
+        }
 
         _popups?.ForceCloseAll();
         _globalHotkey.Dispose();
@@ -1055,7 +1134,7 @@ public partial class MainWindow : Window
         AiProvider next = e.Delta < 0
             ? AiProviderMetadata.Next(_activeProvider)
             : AiProviderMetadata.Previous(_activeProvider);
-        SwitchProvider(next, animateLogo: true);
+        SwitchProvider(next, animateLogo: true, debounceSave: true);
     }
 
     private void IconHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1094,25 +1173,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDraftAutoClearTick(object? sender, EventArgs e)
-    {
-        _draftAutoClearTimer?.Stop();
-        if (_isShuttingDown || _isFocused || string.IsNullOrEmpty(PromptTextBox.Text) ||
-            (_popups?.IsMultilineVisible == true) || (_popups?.IsQuickAnswerVisible == true) || BarContextMenu.IsOpen)
-        {
-            return;
-        }
-
-        _popups?.HidePreview();
-        _typingOverlay?.ClearWithSparkleDissolve();
-        UpdatePillVisualState();
-        UpdateInputUiState();
-    }
-
     private void PromptTextBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         _isFocused = true;
-        _draftAutoClearTimer?.Stop();
         UpdatePillVisualState();
         UpdateInputUiState();
     }
@@ -1120,28 +1183,22 @@ public partial class MainWindow : Window
     private void PromptTextBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         _isFocused = false;
-        if (!string.IsNullOrEmpty(PromptTextBox.Text) &&
-            (_popups?.IsMultilineVisible != true) &&
-            (_popups?.IsQuickAnswerVisible != true) &&
-            !BarContextMenu.IsOpen)
-        {
-            _draftAutoClearTimer?.Stop();
-            _draftAutoClearTimer?.Start();
-        }
-        else
-        {
-            _draftAutoClearTimer?.Stop();
-        }
-
         UpdatePillVisualState();
         UpdateInputUiState();
     }
 
     private void PromptTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_isFocused || string.IsNullOrEmpty(PromptTextBox.Text))
+        if (!_isNavigatingHistory)
         {
-            _draftAutoClearTimer?.Stop();
+            _promptHistory.ResetNavigation();
+        }
+
+        if (_preservedMultilineSingleLineKey is not null &&
+            !string.Equals(PromptTextBox.Text, _preservedMultilineSingleLineKey, StringComparison.Ordinal))
+        {
+            _preservedMultilineDraft = null;
+            _preservedMultilineSingleLineKey = null;
         }
 
         UpdateInputUiState();
@@ -1163,10 +1220,10 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 if (_settings.EnableExperimentalMultiline)
                 {
-                    _draftAutoClearTimer?.Stop();
                     _popups?.HidePreview();
+                    string draftToEdit = _preservedMultilineDraft ?? PromptTextBox.Text;
                     _popups?.OpenMultiline(
-                        PromptTextBox.Text,
+                        draftToEdit,
                         _lastBaseSnapshot,
                         _settings.OverlayGapPx,
                         _settings.AnchorOverlayAboveBar,
@@ -1183,9 +1240,18 @@ public partial class MainWindow : Window
         {
             if (_promptHistory.TryNavigatePrevious(PromptTextBox.Text, out string prev))
             {
-                _typingOverlay?.SetTextSilently(prev);
-                PromptTextBox.CaretIndex = prev.Length;
-                UpdateInputUiState();
+                _isNavigatingHistory = true;
+                try
+                {
+                    _typingOverlay?.SetTextSilently(prev);
+                    PromptTextBox.CaretIndex = prev.Length;
+                    UpdateInputUiState();
+                }
+                finally
+                {
+                    _isNavigatingHistory = false;
+                }
+
                 e.Handled = true;
             }
         }
@@ -1193,9 +1259,18 @@ public partial class MainWindow : Window
         {
             if (_promptHistory.TryNavigateNext(PromptTextBox.Text, out string next))
             {
-                _typingOverlay?.SetTextSilently(next);
-                PromptTextBox.CaretIndex = next.Length;
-                UpdateInputUiState();
+                _isNavigatingHistory = true;
+                try
+                {
+                    _typingOverlay?.SetTextSilently(next);
+                    PromptTextBox.CaretIndex = next.Length;
+                    UpdateInputUiState();
+                }
+                finally
+                {
+                    _isNavigatingHistory = false;
+                }
+
                 e.Handled = true;
             }
         }
@@ -1228,6 +1303,8 @@ public partial class MainWindow : Window
             _popups?.HidePreview();
             if (!string.IsNullOrEmpty(PromptTextBox.Text))
             {
+                // Keep cleared draft recoverable via Up arrow so accidental Esc never destroys typed text.
+                _promptHistory.Add(PromptTextBox.Text);
                 _typingOverlay?.ClearWithSparkleDissolve();
                 UpdateInputUiState();
                 return;
@@ -1266,13 +1343,31 @@ public partial class MainWindow : Window
         }
     }
 
+    private void BarContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        bool canReopen = _popups is { HasPreservedQuickAnswer: true, IsQuickAnswerVisible: false };
+        MenuReopenLastChat.Visibility = canReopen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void MenuReopenLastChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (_popups?.ReopenPreservedQuickAnswer(
+                _lastBaseSnapshot,
+                _settings.OverlayGapPx,
+                _currentBarRect.IsEmpty ? _lastBaseSnapshot?.BarRect : _currentBarRect,
+                _settings.AnchorOverlayAboveBar) == true)
+        {
+            FocusSearchInput();
+        }
+    }
+
     private void MenuOpenMiniOverlay_Click(object sender, RoutedEventArgs e) =>
         _ = TriggerGeminiAppAsync(string.Empty, startNewChat: false);
 
     private void MenuPreferAgy_Click(object sender, RoutedEventArgs e)
     {
         _settings.PreferAgyQuickAnswer = MenuPreferAgy.IsChecked;
-        _settingsService.Save(_settings);
+        TrySaveSettings(_settings);
     }
 
     private void MenuOpenSettings_Click(object sender, RoutedEventArgs e) =>

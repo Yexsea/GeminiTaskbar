@@ -166,7 +166,11 @@
                 ClipToBounds="True">
 
             <Border.ContextMenu>
-                <ContextMenu x:Name="BarContextMenu" Style="{StaticResource DarkContextMenuStyle}">
+                <ContextMenu x:Name="BarContextMenu" Style="{StaticResource DarkContextMenuStyle}" Opened="BarContextMenu_Opened">
+                    <MenuItem x:Name="MenuReopenLastChat"
+                              Header="Son Sohbeti Göster"
+                              Style="{StaticResource DarkMenuItemStyle}"
+                              Click="MenuReopenLastChat_Click" />
                     <MenuItem Header="Gemini Mini Ekranını Aç (Alt+G)"
                               Style="{StaticResource DarkMenuItemStyle}"
                               Click="MenuOpenMiniOverlay_Click" />

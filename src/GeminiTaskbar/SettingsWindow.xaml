@@ -966,9 +966,26 @@
 
                         <CheckBox x:Name="EnableGlobalHotkeyCheckBox"
                                   Style="{StaticResource DarkCheckBoxStyle}"
-                                  Margin="0,0,0,9">
-                            <TextBlock Text="Genel kısayol tuşunu etkinleştir (Ctrl + Shift + Space)" TextWrapping="Wrap" />
+                                  Margin="0,0,0,8">
+                            <TextBlock Text="Genel odak kısayol tuşunu etkinleştir" TextWrapping="Wrap" />
                         </CheckBox>
+
+                        <Grid Margin="28,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="180" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Kısayol kombinasyonu"
+                                       Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="GlobalHotkeyPresetComboBox"
+                                      Grid.Column="1"
+                                      Style="{StaticResource DarkComboBoxStyle}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Key"
+                                      IsEnabled="{Binding IsChecked, ElementName=EnableGlobalHotkeyCheckBox}"
+                                      SelectionChanged="GlobalHotkeyPresetComboBox_SelectionChanged" />
+                        </Grid>
 
                         <CheckBox x:Name="StartWithWindowsCheckBox"
                                   Style="{StaticResource DarkCheckBoxStyle}">
@@ -998,7 +1015,7 @@
                             </Grid.RowDefinitions>
 
                             <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource KbdBadgeStyle}" Margin="0,0,0,6">
-                                <TextBlock Text="Ctrl + Shift + Space" Style="{StaticResource KbdTextStyle}" />
+                                <TextBlock x:Name="HotkeyShortcutBadgeText" Text="Ctrl + Alt + Space" Style="{StaticResource KbdTextStyle}" />
                             </Border>
                             <TextBlock Grid.Row="0" Grid.Column="2" Text="Her yerden çubuğa odaklan" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,6" TextWrapping="Wrap" />
 

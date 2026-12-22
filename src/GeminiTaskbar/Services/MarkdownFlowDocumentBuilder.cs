@@ -25,6 +25,7 @@ public enum MarkdownBlockKind
     NumberedListItem,
     Blockquote,
     HorizontalRule,
+    Table,
     CodeBlock
 }
 
@@ -178,6 +179,25 @@ public static partial class MarkdownFlowDocumentBuilder
                 continue;
             }
 
+            // Detect GFM Markdown tables: header row with '|' followed by separator row (e.g. | --- | --- |).
+            if (trimmedStart.Contains('|') &&
+                i + 1 < lines.Length &&
+                IsTableSeparatorRow(lines[i + 1]))
+            {
+                FlushTextBuffers();
+                var tableLines = new List<string> { trimmedStart, lines[i + 1].Trim() };
+                i += 2;
+                while (i < lines.Length && !string.IsNullOrWhiteSpace(lines[i]) && lines[i].Contains('|'))
+                {
+                    tableLines.Add(lines[i].Trim());
+                    i++;
+                }
+
+                i--;
+                blocks.Add(new MarkdownBlock(MarkdownBlockKind.Table, string.Join('\n', tableLines)));
+                continue;
+            }
+
             FlushQuote();
             if (paragraphBuffer.Length > 0)
             {
@@ -202,21 +222,38 @@ public static partial class MarkdownFlowDocumentBuilder
         return blocks;
     }
 
+    public static FlowDocument CreateConversationDocument(BarThemePalette palette) => new()
+    {
+        FontFamily = BodyFont,
+        FontSize = 13.5,
+        Foreground = palette.TextForeground,
+        PagePadding = new Thickness(0),
+        TextAlignment = TextAlignment.Left
+    };
+
     public static FlowDocument BuildConversationDocument(
         IReadOnlyList<ConversationTurn> turns,
         BarThemePalette palette,
         Action<string>? onCopyCode = null,
         Color? providerAccent = null)
     {
-        var doc = new FlowDocument
+        FlowDocument doc = CreateConversationDocument(palette);
+        for (int t = 0; t < turns.Count; t++)
         {
-            FontFamily = BodyFont,
-            FontSize = 13.5,
-            Foreground = palette.TextForeground,
-            PagePadding = new Thickness(0),
-            TextAlignment = TextAlignment.Left
-        };
+            AppendTurnToDocument(doc, turns[t], t, palette, onCopyCode, providerAccent);
+        }
 
+        return doc;
+    }
+
+    public static void AppendTurnToDocument(
+        FlowDocument doc,
+        ConversationTurn turn,
+        int turnIndex,
+        BarThemePalette palette,
+        Action<string>? onCopyCode = null,
+        Color? providerAccent = null)
+    {
         Brush userBubbleBg = palette.PopupChipBackground;
         Brush userBubbleBorder = palette.PopupChipBorder;
         if (providerAccent is Color accent)
@@ -229,45 +266,38 @@ public static partial class MarkdownFlowDocumentBuilder
             userBubbleBorder = border;
         }
 
-        for (int t = 0; t < turns.Count; t++)
+        if (!string.IsNullOrWhiteSpace(turn.UserPrompt))
         {
-            ConversationTurn turn = turns[t];
-
-            if (!string.IsNullOrWhiteSpace(turn.UserPrompt))
+            var bubbleBorder = new Border
             {
-                var bubbleBorder = new Border
+                Background = userBubbleBg,
+                BorderBrush = userBubbleBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14, 14, 4, 14),
+                Padding = new Thickness(12, 7, 12, 7),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                MaxWidth = 316,
+                Margin = new Thickness(40, turnIndex == 0 ? 2 : 14, 0, 8),
+                Child = new TextBlock
                 {
-                    Background = userBubbleBg,
-                    BorderBrush = userBubbleBorder,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(14, 14, 4, 14),
-                    Padding = new Thickness(12, 7, 12, 7),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    MaxWidth = 316,
-                    Margin = new Thickness(40, t == 0 ? 2 : 14, 0, 8),
-                    Child = new TextBlock
-                    {
-                        Text = turn.UserPrompt,
-                        Foreground = palette.TextForeground,
-                        FontFamily = BodyFont,
-                        FontSize = 13.0,
-                        LineHeight = 19,
-                        TextWrapping = TextWrapping.Wrap
-                    }
-                };
+                    Text = turn.UserPrompt,
+                    Foreground = palette.TextForeground,
+                    FontFamily = BodyFont,
+                    FontSize = 13.0,
+                    LineHeight = 19,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            };
 
-                var rowContainer = new Grid
-                {
-                    HorizontalAlignment = HorizontalAlignment.Stretch
-                };
-                rowContainer.Children.Add(bubbleBorder);
-                doc.Blocks.Add(new BlockUIContainer(rowContainer) { Margin = new Thickness(0) });
-            }
-
-            AppendMarkdownBlocks(doc, turn.AssistantMarkdown, palette, onCopyCode);
+            var rowContainer = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            rowContainer.Children.Add(bubbleBorder);
+            doc.Blocks.Add(new BlockUIContainer(rowContainer) { Margin = new Thickness(0) });
         }
 
-        return doc;
+        AppendMarkdownBlocks(doc, turn.AssistantMarkdown, palette, onCopyCode);
     }
 
     private static void AppendMarkdownBlocks(
@@ -368,6 +398,12 @@ public static partial class MarkdownFlowDocumentBuilder
                     break;
                 }
 
+                case MarkdownBlockKind.Table:
+                {
+                    doc.Blocks.Add(BuildTableContainer(block.Content, palette));
+                    break;
+                }
+
                 case MarkdownBlockKind.CodeBlock:
                 {
                     doc.Blocks.Add(BuildCodeBlockContainer(block.Content, block.Language, palette, onCopyCode));
@@ -387,6 +423,137 @@ public static partial class MarkdownFlowDocumentBuilder
                 }
             }
         }
+    }
+
+    private static BlockUIContainer BuildTableContainer(string rawTable, BarThemePalette palette)
+    {
+        string[] lines = rawTable.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length < 2)
+        {
+            return new BlockUIContainer(new TextBlock { Text = rawTable, Foreground = palette.TextForeground });
+        }
+
+        string[] headers = SplitTableCells(lines[0]);
+        int colCount = Math.Max(1, headers.Length);
+        var bodyRows = new List<string[]>();
+        for (int r = 2; r < lines.Length; r++)
+        {
+            bodyRows.Add(SplitTableCells(lines[r]));
+        }
+
+        var grid = new Grid();
+        for (int c = 0; c < colCount; c++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int r = 0; r < bodyRows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+
+        for (int c = 0; c < colCount; c++)
+        {
+            string cellText = c < headers.Length ? headers[c] : string.Empty;
+            var tb = new TextBlock
+            {
+                FontFamily = BodyFont,
+                FontSize = 12.2,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = palette.TextForeground,
+                TextWrapping = TextWrapping.Wrap
+            };
+            AppendInlines(tb.Inlines, cellText, palette);
+
+            var cell = new Border
+            {
+                Background = palette.PopupChipBackground,
+                BorderBrush = palette.PopupDivider,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(8, 5, 8, 5),
+                Child = tb
+            };
+            Grid.SetRow(cell, 0);
+            Grid.SetColumn(cell, c);
+            grid.Children.Add(cell);
+        }
+
+        for (int r = 0; r < bodyRows.Count; r++)
+        {
+            string[] rowCells = bodyRows[r];
+            bool isLast = r == bodyRows.Count - 1;
+            for (int c = 0; c < colCount; c++)
+            {
+                string cellText = c < rowCells.Length ? rowCells[c] : string.Empty;
+                var tb = new TextBlock
+                {
+                    FontFamily = BodyFont,
+                    FontSize = 12.2,
+                    Foreground = palette.TextForeground,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                AppendInlines(tb.Inlines, cellText, palette);
+
+                var cell = new Border
+                {
+                    BorderBrush = palette.PopupDivider,
+                    BorderThickness = isLast ? new Thickness(0) : new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(8, 5, 8, 5),
+                    Child = tb
+                };
+                Grid.SetRow(cell, r + 1);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
+
+        var outer = new Border
+        {
+            Background = palette.PopupCodeBackground,
+            BorderBrush = palette.PopupCodeBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(0, 4, 0, 8),
+            ClipToBounds = true,
+            Child = grid
+        };
+
+        return new BlockUIContainer(outer) { Margin = new Thickness(0) };
+    }
+
+    private static bool IsTableSeparatorRow(string line)
+    {
+        string trimmed = line.Trim();
+        if (!trimmed.Contains('|') || !trimmed.Contains('-'))
+        {
+            return false;
+        }
+
+        string[] cells = SplitTableCells(trimmed);
+        if (cells.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (string cell in cells)
+        {
+            string c = cell.Trim();
+            if (c.Length == 0 || !TableSeparatorCellRegex().IsMatch(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string[] SplitTableCells(string row)
+    {
+        string trimmed = row.Trim();
+        if (trimmed.StartsWith('|')) trimmed = trimmed[1..];
+        if (trimmed.EndsWith('|')) trimmed = trimmed[..^1];
+        return trimmed.Split('|').Select(static s => s.Trim()).ToArray();
     }
 
     private static BlockUIContainer BuildCodeBlockContainer(
@@ -544,13 +711,19 @@ public static partial class MarkdownFlowDocumentBuilder
                     Foreground = palette.PopupMutedText
                 });
             }
-            else if (match.Groups["bold"].Success)
+            else if (match.Groups["bold"].Success || match.Groups["bold2"].Success)
             {
-                inlines.Add(new Run(match.Groups["bold"].Value) { FontWeight = FontWeights.SemiBold });
+                string boldText = match.Groups["bold"].Success
+                    ? match.Groups["bold"].Value
+                    : match.Groups["bold2"].Value;
+                inlines.Add(new Run(boldText) { FontWeight = FontWeights.SemiBold });
             }
-            else if (match.Groups["italic"].Success)
+            else if (match.Groups["italic"].Success || match.Groups["italic2"].Success)
             {
-                inlines.Add(new Run(match.Groups["italic"].Value) { FontStyle = FontStyles.Italic });
+                string italicText = match.Groups["italic"].Success
+                    ? match.Groups["italic"].Value
+                    : match.Groups["italic2"].Value;
+                inlines.Add(new Run(italicText) { FontStyle = FontStyles.Italic });
             }
             else if (match.Groups["linkText"].Success && match.Groups["linkUrl"].Success)
             {
@@ -591,8 +764,11 @@ public static partial class MarkdownFlowDocumentBuilder
         }
     }
 
-    [GeneratedRegex(@"^(#{1,3})\s+(.+)$")]
+    [GeneratedRegex(@"^(#{1,6})\s+(.+)$")]
     private static partial Regex HeadingRegex();
+
+    [GeneratedRegex(@"^:?-+:?$")]
+    private static partial Regex TableSeparatorCellRegex();
 
     [GeneratedRegex(@"^([-*_]){3,}\s*$")]
     private static partial Regex HorizontalRuleRegex();
@@ -606,6 +782,6 @@ public static partial class MarkdownFlowDocumentBuilder
     [GeneratedRegex(@"^(\d{1,3})[.)]\s+(.+)$")]
     private static partial Regex NumberedRegex();
 
-    [GeneratedRegex(@"`(?<code>[^`\n]+)`|~~(?<strike>[^~\n]+)~~|\*\*(?<bold>[^*\n]+)\*\*|\*(?<italic>[^*\n]+)\*|\[(?<linkText>[^\]\n]+)\]\((?<linkUrl>https?://[^\s)\n]+)\)")]
+    [GeneratedRegex(@"`(?<code>[^`\n]+)`|~~(?<strike>[^~\n]+)~~|\*\*(?<bold>[^*\n]+)\*\*|__(?<bold2>[^_\n]+)__|\*(?<italic>[^*\n]+)\*|(?<!\w)_(?<italic2>[^_\n]+)_(?!\w)|\[(?<linkText>[^\]\n]+)\]\((?<linkUrl>https?://[^\s)\n]+)\)")]
     private static partial Regex InlineTokenRegex();
 }

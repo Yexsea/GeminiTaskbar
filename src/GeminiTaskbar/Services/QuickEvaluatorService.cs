@@ -294,13 +294,28 @@ public static class QuickEvaluatorService
             return null;
         }
 
-        string formatted = value.ToString("#,##0.######", TurkishCulture);
-        string rawCopyValue = value.ToString("0.######", CultureInfo.InvariantCulture);
+        string formatted;
+        string rawCopyValue;
+        if (value != 0.0 && Math.Abs(value) < 0.000001)
+        {
+            formatted = value.ToString("0.##########", TurkishCulture);
+            rawCopyValue = value.ToString("0.##########", CultureInfo.InvariantCulture);
+            if (formatted == "0" || formatted == "-0")
+            {
+                formatted = value.ToString("G6", TurkishCulture);
+                rawCopyValue = value.ToString("G6", CultureInfo.InvariantCulture);
+            }
+        }
+        else
+        {
+            formatted = value.ToString("#,##0.######", TurkishCulture);
+            rawCopyValue = value.ToString("0.######", CultureInfo.InvariantCulture);
+        }
 
         return new QuickPreviewResult(
             Kind: QuickPreviewKind.Math,
             PrimaryText: $"= {formatted}",
-            SecondaryHint: "Sonucu kopyalamak için tıkla • Enter: Gemini'ye sor",
+            SecondaryHint: "Sonucu kopyalamak için tıkla • Enter: Yapay zekaya sor",
             CopyText: rawCopyValue);
     }
 
@@ -597,20 +612,14 @@ public static class QuickEvaluatorService
         private double ReadNumber()
         {
             int start = _pos;
-            bool hasSeparator = false;
             bool hasDigits = false;
 
             while (_pos < _input.Length)
             {
                 char ch = _input[_pos];
-                if (char.IsDigit(ch))
+                if (char.IsDigit(ch) || ch is '.' or ',')
                 {
-                    hasDigits = true;
-                    _pos++;
-                }
-                else if ((ch is '.' or ',') && !hasSeparator)
-                {
-                    hasSeparator = true;
+                    if (char.IsDigit(ch)) hasDigits = true;
                     _pos++;
                 }
                 else
@@ -624,13 +633,52 @@ public static class QuickEvaluatorService
                 throw new FormatException("Invalid number.");
             }
 
-            string raw = _input[start.._pos].Replace(',', '.');
+            string raw = NormalizeLocalizedNumericToken(_input[start.._pos]);
             if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
             {
                 throw new FormatException("Number parse error.");
             }
 
             return number;
+        }
+
+        private static string NormalizeLocalizedNumericToken(string token)
+        {
+            int dotCount = token.Count(static c => c == '.');
+            int commaCount = token.Count(static c => c == ',');
+
+            if (dotCount > 0 && commaCount > 0)
+            {
+                // Determine decimal separator by whichever appears last (e.g. "1.000,5" vs "1,000.5").
+                int lastDot = token.LastIndexOf('.');
+                int lastComma = token.LastIndexOf(',');
+                return lastComma > lastDot
+                    ? token.Replace(".", string.Empty).Replace(',', '.')
+                    : token.Replace(",", string.Empty);
+            }
+
+            if (dotCount > 0)
+            {
+                // Treat dot(s) as thousands separators when strictly formatted as groups of 3 digits with non-zero lead (e.g. "1.000", "1.234.567", never "0.001").
+                string[] parts = token.Split('.');
+                bool isThousands = parts.Length >= 2
+                    && parts[0].Length is >= 1 and <= 3
+                    && parts[0][0] != '0'
+                    && parts.Skip(1).All(static p => p.Length == 3);
+                return isThousands ? string.Concat(parts) : token;
+            }
+
+            if (commaCount > 0)
+            {
+                string[] parts = token.Split(',');
+                bool isThousands = parts.Length >= 2
+                    && parts[0].Length is >= 1 and <= 3
+                    && parts[0][0] != '0'
+                    && parts.Skip(1).All(static p => p.Length == 3);
+                return isThousands ? string.Concat(parts) : token.Replace(',', '.');
+            }
+
+            return token;
         }
 
         private void SkipWhitespace()

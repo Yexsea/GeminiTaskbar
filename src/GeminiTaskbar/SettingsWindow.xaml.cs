@@ -63,12 +63,15 @@ public partial class SettingsWindow : System.Windows.Window
     private bool? _claudeStatus;
     private bool? _chatGptStatus;
     private bool _suppressThemePreview;
+    private bool _isClosed;
 
     private int _statusRefreshVersion;
 
     public sealed record ThemeOption(string Key, string Label);
 
     public sealed record ProviderOption(string Key, string Label);
+
+    public sealed record HotkeyOption(string Key, string Label);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -84,6 +87,9 @@ public partial class SettingsWindow : System.Windows.Window
             .ToList();
 
         ActiveProviderComboBox.ItemsSource = AvailableProviders;
+        GlobalHotkeyPresetComboBox.ItemsSource = GlobalHotkeyService.AvailablePresets
+            .Select(static item => new HotkeyOption(item.Key, item.Label))
+            .ToList();
         AgyModelComboBox.ItemsSource = CommonAgyModels;
         ClaudeModelComboBox.ItemsSource = CommonClaudeModels;
         ChatGptModelComboBox.ItemsSource = CommonChatGptModels;
@@ -92,6 +98,9 @@ public partial class SettingsWindow : System.Windows.Window
         ResultSettings.Normalize();
         PopulateFields(ResultSettings);
         ApplyWindowTheme(ResultSettings.ThemeName);
+
+        Loaded += (_, _) => _ = RefreshProviderCliStatusesAsync();
+        Closed += (_, _) => _isClosed = true;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -377,10 +386,34 @@ public partial class SettingsWindow : System.Windows.Window
         EnableGamePauseModeCheckBox.IsChecked = settings.EnableGamePauseMode;
         EnablePowerSaverOnBatteryCheckBox.IsChecked = settings.EnablePowerSaverOnBattery;
         EnableGlobalHotkeyCheckBox.IsChecked = settings.EnableGlobalHotkey;
+        GlobalHotkeyPresetComboBox.SelectedValue = settings.GlobalHotkeyPreset;
+        if (GlobalHotkeyPresetComboBox.SelectedValue is null && GlobalHotkeyPresetComboBox.Items.Count > 0)
+        {
+            GlobalHotkeyPresetComboBox.SelectedIndex = 0;
+        }
+
+        UpdateHotkeyShortcutBadge(settings.GlobalHotkeyPreset);
         StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
 
         ClearValidationError();
-        _ = RefreshProviderCliStatusesAsync();
+        if (IsLoaded)
+        {
+            _ = RefreshProviderCliStatusesAsync();
+        }
+    }
+
+    private void GlobalHotkeyPresetComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (GlobalHotkeyPresetComboBox.SelectedValue is string key)
+        {
+            UpdateHotkeyShortcutBadge(key);
+        }
+    }
+
+    private void UpdateHotkeyShortcutBadge(string? presetKey)
+    {
+        if (HotkeyShortcutBadgeText is null) return;
+        HotkeyShortcutBadgeText.Text = GlobalHotkeyService.NormalizePreset(presetKey).Replace("+", " + ");
     }
 
     private async Task RefreshProviderCliStatusesAsync()
@@ -402,7 +435,7 @@ public partial class SettingsWindow : System.Windows.Window
         var chatGptTask = Task.Run(() => AgyClientService.IsProviderCliAvailable(AiProvider.ChatGpt, chatGptPath));
 
         bool[] results = await Task.WhenAll(agyTask, claudeTask, chatGptTask);
-        if (version != _statusRefreshVersion || !IsLoaded)
+        if (version != _statusRefreshVersion || _isClosed)
         {
             return;
         }
@@ -617,6 +650,7 @@ public partial class SettingsWindow : System.Windows.Window
         updated.EnableGamePauseMode = EnableGamePauseModeCheckBox.IsChecked == true;
         updated.EnablePowerSaverOnBattery = EnablePowerSaverOnBatteryCheckBox.IsChecked == true;
         updated.EnableGlobalHotkey = EnableGlobalHotkeyCheckBox.IsChecked == true;
+        updated.GlobalHotkeyPreset = GlobalHotkeyPresetComboBox.SelectedValue as string ?? "Ctrl+Alt+Space";
         updated.StartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
         updated.Normalize();
 
