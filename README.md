@@ -16,7 +16,8 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
   - **Tek noktadan çok turlu sohbet:** Tüm sorular ve devam mesajları doğrudan alttaki görev çubuğu alanından yazılır; Hızlı Yanıt penceresi odağı çalmadan yukarıda açılır ve aynı sohbette kesintisiz devam eder.
   - **Terminalde devam (`>_`):** Mevcut konuşmayı Windows Terminal / PowerShell içinde etkileşimli olarak sürdürür.
   - **Sabitle & sürüklenebilir başlık** ile pencereyi ekranda istediğiniz yere taşıyıp açık tutabilirsiniz.
-  - **Başsız ConPTY + görünmez Win32 masaüstü izolasyonu** ile `agy`, `claude`, `codex` ve alt süreçleri (`git.exe` vb.) ekranda siyah CMD/Terminal parlaması olmadan çalışır; pencere erken kapatıldığında işlem ağacı Win32 Job Object ile anında sonlandırılır.
+  - **Sıcak kalıcı Gemini oturumu & izole çalışma dizini:** Çubuğa odaklandığınızda arka planda sıcak `agy` (`--input-format stream-json`) oturumu hazırlanır; ilk ve takip turları soğuk başlatma beklemeden (~2–3× daha hızlı) ve yeni süreç/CMD açmadan yanıt verir, 90 sn boşta kalınca otomatik kapanarak RAM'i serbest bırakır.
+  - **Başsız ConPTY + görünmez Win32 masaüstü izolasyonu** ile `agy`, `claude`, `codex` arka planda siyah pencere parlaması olmadan çalışır; pencere erken kapatıldığında işlem ağacı Win32 Job Object ile anında sonlandırılır.
 - **Masaüstü otomasyon akışı:** İsteğe bağlı olarak masaüstü istemcisini açıp panoyu (metin dışı veriler dahil) koruyarak yapıştırma/gönderim ve yeni sohbet başlatma işlemlerini yürütür.
 - **Anlık önizleme balonu (`PreviewBubbleWindow`):**
   - **Matematik:** Güvenli ifade ayrıştırıcı (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) ve yüzde ifadeleri (`15% of 800`, `800'ün %15'i`).
@@ -57,7 +58,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 | Paket Türü | Yaklaşık Boyut |
 | :--- | :--- |
-| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.4.0.exe`, .NET 9 gömülü) | ~55.5 MB |
+| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.5.0.exe`, .NET 9 gömülü) | ~55.5 MB |
 | Framework-dependent tek dosya publish (`.NET 9 Desktop Runtime` kurulu sistemlerde) | ~0.6 MB |
 
 **Performans notları:**
@@ -74,7 +75,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.4.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.5.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -86,10 +87,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.4.0
+.\installer\build-installer.ps1 -Version 1.5.0
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.4.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.5.0 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -138,7 +139,8 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
   - **Single-bar multi-turn chat:** Every initial prompt and follow-up is typed exclusively in the taskbar bar below — the flyout opens non-intrusively (`ShowActivated="False"`) without stealing focus and seamlessly continues the active conversation.
   - **Resume in Terminal:** Hands the active session straight to Windows Terminal / PowerShell interactively.
   - **Pin & draggable header** lets you reposition the flyout anywhere and keep it pinned open.
-  - **Headless ConPTY + invisible Win32 desktop isolation** runs `agy`, `claude`, `codex`, and all child processes (`git.exe`, etc.) with zero CMD/Terminal flashes; closing early immediately terminates the process tree via a Win32 Job Object.
+  - **Warm persistent Gemini worker & clean temp workspace:** Focusing the bar pre-warms a background `agy` (`--input-format stream-json`) session outside any git repo so Turn 1 and follow-ups stream ~2–3× faster with zero new process/CMD launches, auto-reaping after 90 s idle to keep RAM lean.
+  - **Headless ConPTY + invisible Win32 desktop isolation** runs `agy`, `claude`, and `codex` silently without console flashes; closing early immediately terminates the process tree via a Win32 Job Object.
 - **Desktop automation:** Optionally launches the desktop client and performs clipboard-preserving (including non-text formats) paste/submit and new-chat actions.
 - **Instant preview bubble (`PreviewBubbleWindow`):**
   - **Math:** Safe recursive-descent expression parser (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) plus percentage expressions (`15% of 800`, `800'ün %15'i`).
@@ -179,7 +181,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 | Package Type | Approximate Size |
 | :--- | :--- |
-| Self-contained single-file installer (`GeminiTaskbar-Setup-1.4.0.exe`, includes .NET 9) | ~55.5 MB |
+| Self-contained single-file installer (`GeminiTaskbar-Setup-1.5.0.exe`, includes .NET 9) | ~55.5 MB |
 | Framework-dependent single-file publish (requires installed .NET 9 Desktop Runtime) | ~0.6 MB |
 
 **Performance notes:**
@@ -196,7 +198,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.4.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.5.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -208,10 +210,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.4.0
+.\installer\build-installer.ps1 -Version 1.5.0
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.4.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.5.0 -FrameworkDependent
 ```
 
 ### Build, Run & Publish
