@@ -11,12 +11,12 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 - **Görev çubuğu entegrasyonu:** Görev çubuğunun arama alanını takip ederek üzerine veya boşluğa hizalanır; yazı yazdıkça otomatik genişler (`AutoExpand`). Uyku/uyanma (sleep/wake) sonrasında görev çubuğu ve kısayol bağlantısını otomatik kurtarır.
 - **Çoklu sağlayıcı desteği & imza renkler:** Sağ tık menüsü, boşken `Tab` veya `Ctrl + 1·2·3` ile **Gemini** (`agy`), **Claude** (`claude`) ve **ChatGPT** (`codex`) arasında anında geçiş yapabilir; her sağlayıcı kendi logosunu, vurgu imzasını ve kenarlık renk paletini kullanır.
-- **Canlı Hızlı Yanıt penceresi (`QuickAnswerWindow`):**
-  - Desteklenen CLI araçları üzerinden akışkan (NDJSON stream) yanıtları zengin **Markdown** (başlık, liste, tek tıkla kopyalanabilen kod blokları) ile sunar.
-  - **Satır içi çok turlu takip kutusu** sayesinde pencereyi kapatmadan aynı sohbete devam edebilirsiniz.
-  - **`>_ Terminal`** butonu mevcut konuşmayı Windows Terminal / PowerShell içinde etkileşimli olarak sürdürür.
-  - **📌 Sabitle & sürüklenebilir başlık** ile pencereyi ekranda istediğiniz yere taşıyıp açık tutabilirsiniz.
-  - **Görünmez Win32 masaüstü CLI izolasyonu** ile arka plan komutları ekranda siyah pencere parlaması olmadan çalışır; pencere erken kapatıldığında işlem ağacı Win32 Job Object ile anında sonlandırılır.
+- **Windows 11 Fluent Hızlı Yanıt penceresi (`QuickAnswerWindow`):**
+  - Windows 11 yerel flyout estetiğinde sadeleştirilmiş başlık (`Segoe Fluent Icons` tuşları), 2 px akış çubuğu, sağa hizalı kullanıcı mesaj balonları ve zengin **Markdown** (başlık, alıntı, liste, tek tıkla kopyalanabilen kod blokları) ile canlı akış sunar.
+  - **Tek noktadan çok turlu sohbet:** Tüm sorular ve devam mesajları doğrudan alttaki görev çubuğu alanından yazılır; Hızlı Yanıt penceresi odağı çalmadan yukarıda açılır ve aynı sohbette kesintisiz devam eder.
+  - **Terminalde devam (`>_`):** Mevcut konuşmayı Windows Terminal / PowerShell içinde etkileşimli olarak sürdürür.
+  - **Sabitle & sürüklenebilir başlık** ile pencereyi ekranda istediğiniz yere taşıyıp açık tutabilirsiniz.
+  - **Başsız ConPTY + görünmez Win32 masaüstü izolasyonu** ile `agy`, `claude`, `codex` ve alt süreçleri (`git.exe` vb.) ekranda siyah CMD/Terminal parlaması olmadan çalışır; pencere erken kapatıldığında işlem ağacı Win32 Job Object ile anında sonlandırılır.
 - **Masaüstü otomasyon akışı:** İsteğe bağlı olarak masaüstü istemcisini açıp panoyu (metin dışı veriler dahil) koruyarak yapıştırma/gönderim ve yeni sohbet başlatma işlemlerini yürütür.
 - **Anlık önizleme balonu (`PreviewBubbleWindow`):**
   - **Matematik:** Güvenli ifade ayrıştırıcı (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) ve yüzde ifadeleri (`15% of 800`, `800'ün %15'i`).
@@ -86,7 +86,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.2.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.3.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -98,10 +98,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.2.0
+.\installer\build-installer.ps1 -Version 1.3.0
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.2.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.3.0 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -145,12 +145,12 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 - **Taskbar integration:** Tracks the Windows taskbar search slot and expands smoothly as you type (`AutoExpand`). Includes automatic sleep/wake recovery for taskbar tracking and hotkey registration.
 - **Multi-provider support & accent signatures:** Switch instantly between **Gemini** (`agy`), **Claude** (`claude`), and **ChatGPT** (`codex`) via the context menu, `Tab` when empty, or `Ctrl + 1·2·3` — each with its own icon, accent signature, and aurora border palette.
-- **Quick Answer popup (`QuickAnswerWindow`):**
-  - Streams live NDJSON responses with native **Markdown** formatting (headings, lists, and code blocks with 1-click copy).
-  - **Inline multi-turn follow-up box** lets you continue the conversation without closing the popup.
-  - **`>_ Terminal`** button resumes the active session interactively in Windows Terminal / PowerShell.
-  - **📌 Pin & draggable header** lets you move the window anywhere and keep it open on top.
-  - **Zero-flash hidden Win32 desktop CLI isolation** prevents console window flashes during background CLI runs; closing early immediately terminates the process tree via a Win32 Job Object.
+- **Windows 11 Fluent Quick Answer flyout (`QuickAnswerWindow`):**
+  - Minimal native Windows 11 flyout layout with `Segoe Fluent Icons` header actions, a 2 px indeterminate progress glide, compact right-aligned user chat bubbles, and rich **Markdown** (headings, blockquotes, lists, and 1-click-copy code blocks).
+  - **Single-bar multi-turn chat:** Every initial prompt and follow-up is typed exclusively in the taskbar bar below — the flyout opens non-intrusively (`ShowActivated="False"`) without stealing focus and seamlessly continues the active conversation.
+  - **Resume in Terminal:** Hands the active session straight to Windows Terminal / PowerShell interactively.
+  - **Pin & draggable header** lets you reposition the flyout anywhere and keep it pinned open.
+  - **Headless ConPTY + invisible Win32 desktop isolation** runs `agy`, `claude`, `codex`, and all child processes (`git.exe`, etc.) with zero CMD/Terminal flashes; closing early immediately terminates the process tree via a Win32 Job Object.
 - **Desktop automation:** Optionally launches the desktop client and performs clipboard-preserving (including non-text formats) paste/submit and new-chat actions.
 - **Instant preview bubble (`PreviewBubbleWindow`):**
   - **Math:** Safe recursive-descent expression parser (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) plus percentage expressions (`15% of 800`, `800'ün %15'i`).
@@ -220,7 +220,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.2.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.3.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -232,10 +232,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.2.0
+.\installer\build-installer.ps1 -Version 1.3.0
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.2.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.3.0 -FrameworkDependent
 ```
 
 ### Build, Run & Publish
