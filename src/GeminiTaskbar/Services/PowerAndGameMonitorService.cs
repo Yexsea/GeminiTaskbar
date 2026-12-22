@@ -124,9 +124,10 @@ public sealed class PowerAndGameMonitorService : IDisposable
         try
         {
             if (NativeMethods.SHQueryUserNotificationState(out NativeMethods.QUERY_USER_NOTIFICATION_STATE state) == 0 &&
-                state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
+                state is NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN
+                    or NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY)
             {
-                return (true, "Fullscreen D3D");
+                return (true, state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY ? "Fullscreen App" : "Fullscreen D3D");
             }
         }
         catch

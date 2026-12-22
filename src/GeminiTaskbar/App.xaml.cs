@@ -1,6 +1,8 @@
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
+using GeminiTaskbar.Interop;
 using GeminiTaskbar.Services;
 
 namespace GeminiTaskbar;
@@ -8,6 +10,7 @@ namespace GeminiTaskbar;
 public partial class App : System.Windows.Application
 {
     private const string SingleInstanceMutexName = @"Local\Yakishi_GeminiTaskbar_SingleInstance";
+    internal const string FocusRunningInstanceMessageName = "Yakishi_GeminiTaskbar_FocusRunningInstance";
     private const long MaxLogSizeBytes = 512 * 1024;
     private static readonly object LogLock = new();
 
@@ -17,8 +20,11 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         SessionEnding += OnSessionEnding;
 
         base.OnStartup(e);
@@ -26,6 +32,12 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
+            uint focusMsg = NativeMethods.RegisterWindowMessage(FocusRunningInstanceMessageName);
+            if (focusMsg != 0)
+            {
+                _ = NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, focusMsg, IntPtr.Zero, IntPtr.Zero);
+            }
+
             Shutdown();
             return;
         }
@@ -59,11 +71,23 @@ public partial class App : System.Windows.Application
                 settings.StartWithWindows = false;
             }
 
-            settingsService.Save(settings);
+            try
+            {
+                settingsService.Save(settings);
+            }
+            catch (Exception ex)
+            {
+                LogEvent($"Initial settings save failed: {ex.Message}");
+            }
         }
-        else if (settings.StartWithWindows)
+        else
         {
-            startupService.SetEnabled(true);
+            // Respect Windows Task Manager's StartupApproved state instead of re-enabling on launch.
+            bool actualStartupEnabled = startupService.IsEnabled();
+            if (settings.StartWithWindows != actualStartupEnabled)
+            {
+                settings.StartWithWindows = actualStartupEnabled;
+            }
         }
 
         _mainWindow = new MainWindow(
@@ -112,6 +136,12 @@ public partial class App : System.Windows.Application
     private static void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         LogEvent($"Domain exception (terminating={e.IsTerminating}): {e.ExceptionObject}");
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        LogEvent($"Unobserved task exception: {e.Exception}");
+        e.SetObserved();
     }
 
     internal static void LogEvent(string message)

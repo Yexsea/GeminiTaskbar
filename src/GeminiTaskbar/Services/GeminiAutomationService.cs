@@ -92,8 +92,10 @@ public sealed class GeminiAutomationService
                 await Task.Delay(80, cancellationToken);
             }
 
-            await PasteAndSubmitPreservingClipboardAsync(prompt, cancellationToken);
-            return new GeminiDeliveryResult(true);
+            bool sent = await PasteAndSubmitPreservingClipboardAsync(overlayHwnd, prompt, cancellationToken);
+            return sent
+                ? new GeminiDeliveryResult(true)
+                : new GeminiDeliveryResult(false, "Gemini penceresi odak dışı kaldığı için yapıştırma güvenlik amacıyla iptal edildi.");
         }
         catch (OperationCanceledException)
         {
@@ -102,53 +104,6 @@ public sealed class GeminiAutomationService
         catch (Exception ex)
         {
             Debug.WriteLine($"[GeminiAutomation] Error: {ex}");
-            return new GeminiDeliveryResult(false, ex.Message);
-        }
-        finally
-        {
-            _deliveryLock.Release();
-        }
-    }
-
-    public async Task<GeminiDeliveryResult> TriggerVoiceDictationAsync(
-        AppSettings settings,
-        TaskbarSnapshot? taskbarSnapshot,
-        CancellationToken cancellationToken = default)
-    {
-        if (!await _deliveryLock.WaitAsync(0, cancellationToken))
-        {
-            return new GeminiDeliveryResult(false, "Önceki işlem henüz tamamlanmadı.");
-        }
-
-        try
-        {
-            await WaitForModifiersReleasedAsync(350, cancellationToken);
-
-            var overlayHwnd = await EnsureOverlayVisibleAsync(settings, cancellationToken);
-            if (overlayHwnd == IntPtr.Zero)
-            {
-                return new GeminiDeliveryResult(false, "Gemini Alt+G mini penceresi açılamadı.");
-            }
-
-            if (settings.AnchorOverlayAboveBar && taskbarSnapshot is not null)
-            {
-                PositionOverlayAboveBar(overlayHwnd, taskbarSnapshot, settings.OverlayGapPx);
-            }
-
-            FocusWindowReliably(overlayHwnd);
-            await Task.Delay(180, cancellationToken);
-
-            // Gemini mini-overlay built-in dictation shortcut (Ctrl+Shift+D)
-            NativeMethods.SendKeyChord(NativeMethods.VK_CONTROL, NativeMethods.VK_SHIFT, NativeMethods.VK_D);
-            return new GeminiDeliveryResult(true);
-        }
-        catch (OperationCanceledException)
-        {
-            return new GeminiDeliveryResult(false, "İşlem iptal edildi.");
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GeminiAutomation] Dictation error: {ex}");
             return new GeminiDeliveryResult(false, ex.Message);
         }
         finally
@@ -435,8 +390,6 @@ public sealed class GeminiAutomationService
                 var buttons = root.FindAll(TreeScope.Descendants, btnCond);
 
                 AutomationElement? newChatButton = null;
-                AutomationElement? headerCandidate = null;
-                int headerTopLimit = overlayRect.Top + 72;
 
                 foreach (AutomationElement btn in buttons)
                 {
@@ -459,18 +412,6 @@ public sealed class GeminiAutomationService
                             newChatButton = btn;
                             break;
                         }
-
-                        // Fallback heuristic for localized header compose button (top-right, immediately left of Expand)
-                        if (r.Top >= overlayRect.Top && r.Bottom <= headerTopLimit &&
-                            r.Left > overlayRect.Left + (overlayRect.Right - overlayRect.Left) * 0.65 &&
-                            r.Right < overlayRect.Right - 42 &&
-                            !name.Contains("Kapat", StringComparison.OrdinalIgnoreCase) &&
-                            !name.Contains("Close", StringComparison.OrdinalIgnoreCase) &&
-                            !name.Contains("Genişlet", StringComparison.OrdinalIgnoreCase) &&
-                            !name.Contains("Expand", StringComparison.OrdinalIgnoreCase))
-                        {
-                            headerCandidate ??= btn;
-                        }
                     }
                     catch
                     {
@@ -478,11 +419,13 @@ public sealed class GeminiAutomationService
                     }
                 }
 
-                var target = newChatButton ?? headerCandidate;
-                if (target is null)
+                // Never guess by top-right coordinates (could click Share/Delete/Settings).
+                if (newChatButton is null)
                 {
                     return false;
                 }
+
+                var target = newChatButton;
 
                 if (target.TryGetCurrentPattern(InvokePattern.Pattern, out var patternObj) &&
                     patternObj is InvokePattern invokePattern)
@@ -579,66 +522,73 @@ public sealed class GeminiAutomationService
         }
     }
 
-    private static async Task PasteAndSubmitPreservingClipboardAsync(string prompt, CancellationToken ct)
+    private static bool IsWindowOrSameProcessForeground(IntPtr targetHwnd)
     {
-        string? backupText = null;
+        if (targetHwnd == IntPtr.Zero) return false;
+        IntPtr fg = NativeMethods.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        if (fg == targetHwnd) return true;
+
+        _ = NativeMethods.GetWindowThreadProcessId(targetHwnd, out uint targetPid);
+        _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
+        return targetPid != 0 && targetPid == fgPid;
+    }
+
+    private static async Task<bool> PasteAndSubmitPreservingClipboardAsync(IntPtr overlayHwnd, string prompt, CancellationToken ct)
+    {
+        if (!IsWindowOrSameProcessForeground(overlayHwnd))
+        {
+            return false;
+        }
+
         System.Windows.DataObject? backupDataObject = null;
-        bool hadText = false;
-        bool hadNonText = false;
-        bool hadUnreadableNonText = false;
+        bool hadBackup = false;
+        bool hadUnreadableData = false;
         uint seqBefore = GetClipboardSequenceNumber();
 
+        // Snapshot ALL formats (including HTML, RTF, images, files) so rich clipboard content is never downgraded.
         await RunOnStaAsync(() =>
         {
             try
             {
-                if (Clipboard.ContainsText())
+                IDataObject? existing = Clipboard.GetDataObject();
+                var formats = existing?.GetFormats(autoConvert: false);
+                if (existing is not null && formats is { Length: > 0 })
                 {
-                    backupText = Clipboard.GetText();
-                    hadText = true;
-                }
-                else
-                {
-                    IDataObject? existing = Clipboard.GetDataObject();
-                    var formats = existing?.GetFormats(autoConvert: false);
-                    if (existing is not null && formats is { Length: > 0 })
+                    var snapshot = new System.Windows.DataObject();
+                    int copiedCount = 0;
+                    foreach (var format in formats)
                     {
-                        var snapshot = new System.Windows.DataObject();
-                        int copiedCount = 0;
-                        foreach (var format in formats)
+                        if (string.IsNullOrEmpty(format)) continue;
+                        try
                         {
-                            if (string.IsNullOrEmpty(format)) continue;
-                            try
+                            var data = existing.GetData(format, autoConvert: false);
+                            if (data is not null)
                             {
-                                var data = existing.GetData(format, autoConvert: false);
-                                if (data is not null)
-                                {
-                                    snapshot.SetData(format, data, autoConvert: false);
-                                    copiedCount++;
-                                }
-                            }
-                            catch
-                            {
-                                // Skip formats that cannot be copied out-of-process
+                                snapshot.SetData(format, data, autoConvert: false);
+                                copiedCount++;
                             }
                         }
+                        catch
+                        {
+                            // Skip formats that cannot be copied out-of-process.
+                        }
+                    }
 
-                        if (copiedCount > 0)
-                        {
-                            backupDataObject = snapshot;
-                            hadNonText = true;
-                        }
-                        else
-                        {
-                            hadUnreadableNonText = true;
-                        }
+                    if (copiedCount > 0)
+                    {
+                        backupDataObject = snapshot;
+                        hadBackup = true;
+                    }
+                    else
+                    {
+                        hadUnreadableData = true;
                     }
                 }
             }
             catch
             {
-                // Avoid blindly clearing clipboard if backup could not be inspected
-                hadUnreadableNonText = true;
+                hadUnreadableData = true;
             }
         });
 
@@ -649,55 +599,67 @@ public sealed class GeminiAutomationService
         }
 
         uint seqAfterSet = GetClipboardSequenceNumber();
+        bool sent = false;
 
-        await Task.Delay(35, ct);
-        NativeMethods.SendKeyChord(NativeMethods.VK_CONTROL, NativeMethods.VK_V);
-
-        await Task.Delay(130, ct);
-        NativeMethods.SendKeyChord(NativeMethods.VK_RETURN);
-
-        // Restore synchronously inside _deliveryLock and only if nothing else changed the clipboard
         try
         {
-            await Task.Delay(320, ct);
-        }
-        catch (OperationCanceledException)
-        {
-            // Still attempt safe restore below before releasing lock
-        }
+            await Task.Delay(35, ct);
+            if (!IsWindowOrSameProcessForeground(overlayHwnd))
+            {
+                return false;
+            }
 
-        if (GetClipboardSequenceNumber() != seqAfterSet)
-        {
-            return;
-        }
+            NativeMethods.SendKeyChord(NativeMethods.VK_CONTROL, NativeMethods.VK_V);
 
-        await RunOnStaAsync(() =>
-        {
+            await Task.Delay(130, ct);
+            if (!IsWindowOrSameProcessForeground(overlayHwnd))
+            {
+                return false;
+            }
+
+            NativeMethods.SendKeyChord(NativeMethods.VK_RETURN);
+            sent = true;
+
             try
             {
-                if (GetClipboardSequenceNumber() != seqAfterSet)
-                {
-                    return;
-                }
-
-                if (hadText && backupText is not null)
-                {
-                    Clipboard.SetText(backupText);
-                }
-                else if (hadNonText && backupDataObject is not null)
-                {
-                    Clipboard.SetDataObject(backupDataObject, true);
-                }
-                else if (!hadUnreadableNonText && seqBefore != 0)
-                {
-                    Clipboard.Clear();
-                }
+                await Task.Delay(320, ct);
             }
-            catch
+            catch (OperationCanceledException)
             {
-                // Ignore clipboard restore failure if clipboard became locked
+                // Still restore clipboard cleanly in finally.
             }
-        });
+        }
+        finally
+        {
+            if (GetClipboardSequenceNumber() == seqAfterSet)
+            {
+                await RunOnStaAsync(() =>
+                {
+                    try
+                    {
+                        if (GetClipboardSequenceNumber() != seqAfterSet)
+                        {
+                            return;
+                        }
+
+                        if (hadBackup && backupDataObject is not null)
+                        {
+                            Clipboard.SetDataObject(backupDataObject, true);
+                        }
+                        else if (!hadUnreadableData && seqBefore != 0)
+                        {
+                            Clipboard.Clear();
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore clipboard restore failure if clipboard became locked.
+                    }
+                });
+            }
+        }
+
+        return sent;
     }
 
     private static async Task<bool> SetClipboardTextWithRetryAsync(string text, CancellationToken ct)
@@ -709,7 +671,13 @@ public sealed class GeminiAutomationService
             {
                 try
                 {
-                    Clipboard.SetText(text);
+                    // Mark prompt as excluded from Windows Win+V clipboard history and cloud sync.
+                    var data = new System.Windows.DataObject();
+                    data.SetText(text);
+                    data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream([0, 0, 0, 0]));
+                    data.SetData("CanIncludeInClipboardHistory", new MemoryStream([0, 0, 0, 0]));
+                    data.SetData("CanUploadToCloudClipboard", new MemoryStream([0, 0, 0, 0]));
+                    Clipboard.SetDataObject(data, copy: true);
                     ok = true;
                 }
                 catch

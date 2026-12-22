@@ -15,6 +15,7 @@ internal static class NativeMethods
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public static readonly IntPtr HWND_TOP = IntPtr.Zero;
+    public static readonly IntPtr HWND_BROADCAST = new(0xFFFF);
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
@@ -284,6 +285,9 @@ internal static class NativeMethods
     public static extern uint RegisterWindowMessage(string lpString);
 
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
     [DllImport("user32.dll")]
@@ -377,6 +381,7 @@ internal static class NativeMethods
 
     public static void LeftClickAt(int screenX, int screenY)
     {
+        bool hadPrev = GetCursorPos(out POINT prevPos);
         SetCursorPos(screenX, screenY);
         var inputs = new INPUT[2];
         inputs[0] = new INPUT
@@ -390,6 +395,10 @@ internal static class NativeMethods
             U = new InputUnion { mi = new MOUSEINPUT { dwFlags = MOUSEEVENTF_LEFTUP } }
         };
         _ = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (hadPrev)
+        {
+            SetCursorPos(prevPos.X, prevPos.Y);
+        }
     }
 
     private static INPUT CreateKeyInput(ushort vk, bool keyUp)

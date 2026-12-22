@@ -17,6 +17,14 @@ public sealed class AppSettings
         "SystemAccent"
     ];
 
+    private static readonly string[] ValidHotkeyPresets =
+    [
+        "Ctrl+Alt+Space",
+        "Ctrl+Shift+Space",
+        "Alt+Space",
+        "Ctrl+Alt+G"
+    ];
+
     public List<string> Placeholders { get; set; } = CreateDefaultPlaceholders();
 
     public int DisplayDurationMs { get; set; } = 150000;
@@ -81,6 +89,8 @@ public sealed class AppSettings
 
     public bool EnableGlobalHotkey { get; set; } = true;
 
+    public string GlobalHotkeyPreset { get; set; } = "Ctrl+Alt+Space";
+
     public static List<string> CreateDefaultPlaceholders() =>
     [
         "Gemini'ye sor...",
@@ -133,7 +143,8 @@ public sealed class AppSettings
         EnableMagneticLogo = EnableMagneticLogo,
         EnableSmoothCaret = EnableSmoothCaret,
         EnableSparkleDissolve = EnableSparkleDissolve,
-        EnableGlobalHotkey = EnableGlobalHotkey
+        EnableGlobalHotkey = EnableGlobalHotkey,
+        GlobalHotkeyPreset = GlobalHotkeyPreset
     };
 
     public void Normalize()
@@ -196,5 +207,9 @@ public sealed class AppSettings
         ChatGptExePath = string.IsNullOrWhiteSpace(ChatGptExePath)
             ? "codex"
             : ChatGptExePath.Trim();
+
+        var matchedHotkey = ValidHotkeyPresets.FirstOrDefault(
+            preset => string.Equals(preset, GlobalHotkeyPreset?.Trim(), StringComparison.OrdinalIgnoreCase));
+        GlobalHotkeyPreset = matchedHotkey ?? "Ctrl+Alt+Space";
     }
 }

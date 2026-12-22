@@ -47,11 +47,35 @@ public sealed class SettingsService
             result.Normalize();
             return result;
         }
-        catch
+        catch (Exception ex)
         {
+            BackupCorruptSettingsFile(ex);
             var fallback = new AppSettings();
             fallback.Normalize();
             return fallback;
+        }
+    }
+
+    private void BackupCorruptSettingsFile(Exception ex)
+    {
+        try
+        {
+            if (File.Exists(SettingsFilePath))
+            {
+                string? dir = Path.GetDirectoryName(SettingsFilePath);
+                string baseName = Path.GetFileNameWithoutExtension(SettingsFilePath);
+                string ext = Path.GetExtension(SettingsFilePath);
+                string backupPath = string.IsNullOrEmpty(dir)
+                    ? $"{baseName}.corrupt{ext}"
+                    : Path.Combine(dir, $"{baseName}.corrupt{ext}");
+
+                File.Copy(SettingsFilePath, backupPath, overwrite: true);
+                App.LogEvent($"Corrupt settings file backed up to '{backupPath}': {ex.Message}");
+            }
+        }
+        catch
+        {
+            // Best-effort backup; never crash on startup.
         }
     }
 

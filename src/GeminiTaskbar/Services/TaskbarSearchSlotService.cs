@@ -91,7 +91,14 @@ public sealed class TaskbarSearchSlotService : IDisposable
             using var key = Registry.CurrentUser.OpenSubKey(SearchRegistryPath, writable: true);
             if (key is not null && previousMode.HasValue)
             {
-                key.SetValue(SearchModeValueName, previousMode.Value, RegistryValueKind.DWord);
+                // Only restore if Windows search mode is still our reserved SearchBoxMode (2);
+                // if the user changed it manually while running, respect their new setting.
+                object? currentObj = key.GetValue(SearchModeValueName);
+                int current = currentObj is int v ? v : SearchBoxMode;
+                if (current == SearchBoxMode)
+                {
+                    key.SetValue(SearchModeValueName, previousMode.Value, RegistryValueKind.DWord);
+                }
             }
 
             TryDeleteBackupFile(_backupFilePath);
