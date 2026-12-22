@@ -29,6 +29,7 @@ internal sealed class BarVisualEffectsController
     private readonly TranslateTransform _sendTranslate;
 
     private bool _auroraRunning;
+    private bool _auroraSendingSpeed;
     private bool? _lastMicVisibleState;
     private bool? _lastSendVisibleState;
 
@@ -77,10 +78,20 @@ internal sealed class BarVisualEffectsController
             double targetOpacity = isSending ? 0.95 : (animationsThrottled ? 0.55 : 0.82);
             _auroraBorderOverlay.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(targetOpacity, TimeSpan.FromMilliseconds(220)));
 
-            if (!_auroraRunning && !animationsThrottled)
+            if (animationsThrottled)
+            {
+                if (_auroraRunning)
+                {
+                    _auroraRunning = false;
+                    _auroraBrushRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+                }
+            }
+            else if (!_auroraRunning || _auroraSendingSpeed != isSending)
             {
                 _auroraRunning = true;
-                var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(isSending ? 1.8 : 4.6))
+                _auroraSendingSpeed = isSending;
+                double currentAngle = _auroraBrushRotate.Angle % 360.0;
+                var spin = new DoubleAnimation(currentAngle, currentAngle + 360.0, TimeSpan.FromSeconds(isSending ? 1.8 : 4.6))
                 {
                     RepeatBehavior = RepeatBehavior.Forever
                 };
@@ -93,6 +104,7 @@ internal sealed class BarVisualEffectsController
             if (_auroraRunning)
             {
                 _auroraRunning = false;
+                _auroraSendingSpeed = false;
                 _auroraBrushRotate.BeginAnimation(RotateTransform.AngleProperty, null);
             }
         }

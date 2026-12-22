@@ -21,7 +21,11 @@ public sealed partial class AgyClientService : IDisposable
 {
     private static readonly TimeSpan StreamInactivityTimeout = TimeSpan.FromSeconds(95);
     private static readonly TimeSpan CancelStderrWaitTimeout = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan MergedPathCacheDuration = TimeSpan.FromSeconds(30);
     private static readonly ConcurrentDictionary<string, string> ExecutableCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object MergedPathLock = new();
+    private static string? _cachedMergedPath;
+    private static long _cachedMergedPathTicks;
 
     private readonly ProcessJobTracker _jobTracker = new();
     private readonly HiddenDesktopLauncher _hiddenLauncher = new();
@@ -486,7 +490,9 @@ public sealed partial class AgyClientService : IDisposable
     {
         // --no-server isolates this invocation with an embedded server so cancelling/closing
         // QuickAnswerWindow never kills or corrupts a shared agy server daemon.
+        // --sandbox restricts terminal execution for prompt-injection defense.
         args.Add("--no-server");
+        args.Add("--sandbox");
         args.Add("--effort");
         args.Add("low");
         args.Add("--print-timeout");
@@ -543,6 +549,8 @@ public sealed partial class AgyClientService : IDisposable
         }
 
         args.Add("-p");
+        // End-of-options marker prevents prompts starting with '-' (e.g. "-5 + 3") from being parsed as CLI flags.
+        args.Add("--");
         args.Add(prompt);
     }
 
@@ -561,6 +569,8 @@ public sealed partial class AgyClientService : IDisposable
         }
 
         args.Add("--json");
+        args.Add("--sandbox");
+        args.Add("read-only");
         args.Add("--skip-git-repo-check");
 
         if (!string.IsNullOrWhiteSpace(model))
@@ -950,6 +960,8 @@ public sealed partial class AgyClientService : IDisposable
         if (string.Equals(type, "turn.completed", StringComparison.OrdinalIgnoreCase))
         {
             receivedResultEvent = true;
+            // Clear any transient warning/reconnect error emitted earlier in the turn if the turn completed.
+            errorMessage = null;
             return;
         }
 
@@ -961,6 +973,7 @@ public sealed partial class AgyClientService : IDisposable
                 message = TryGetErrorString(root, "error");
             }
 
+            // Record error so it surfaces if the turn never completes, while turn.completed clears transient warnings.
             errorMessage = !string.IsNullOrWhiteSpace(message)
                 ? message
                 : "codex yanıt oluştururken bir hata bildirdi.";
@@ -1074,6 +1087,16 @@ public sealed partial class AgyClientService : IDisposable
 
     private static string BuildMergedPath()
     {
+        long now = Stopwatch.GetTimestamp();
+        lock (MergedPathLock)
+        {
+            if (_cachedMergedPath is not null &&
+                Stopwatch.GetElapsedTime(_cachedMergedPathTicks, now) < MergedPathCacheDuration)
+            {
+                return _cachedMergedPath;
+            }
+        }
+
         var parts = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1116,7 +1139,14 @@ public sealed partial class AgyClientService : IDisposable
             AppendRaw(Path.Combine(userProfile, ".gemini", "bin"));
         }
 
-        return string.Join(Path.PathSeparator, parts);
+        string merged = string.Join(Path.PathSeparator, parts);
+        lock (MergedPathLock)
+        {
+            _cachedMergedPath = merged;
+            _cachedMergedPathTicks = now;
+        }
+
+        return merged;
     }
 
     private static void AddMergedPathExecutables(Action<string?> addCandidate, params string[] fileNames)
@@ -1299,23 +1329,44 @@ public sealed partial class AgyClientService : IDisposable
             .Replace("!", " ");
     }
 
-    private static string BuildFallbackErrorMessage(
+    internal static string BuildFallbackErrorMessage(
         string cliName,
         int exitCode,
         string stderr,
         List<string> nonJsonStdoutLines)
     {
-        if (!string.IsNullOrWhiteSpace(stderr))
+        string raw = !string.IsNullOrWhiteSpace(stderr)
+            ? stderr
+            : (nonJsonStdoutLines.Count > 0 ? string.Join(Environment.NewLine, nonJsonStdoutLines) : string.Empty);
+
+        if (LooksLikeAuthRequired(raw))
         {
-            return stderr;
+            return $"{cliName} oturum açma gerektiriyor. 'Terminalde Aç' düğmesiyle giriş yapıp tekrar deneyin.";
         }
 
-        if (nonJsonStdoutLines.Count > 0)
+        if (!string.IsNullOrWhiteSpace(raw))
         {
-            return string.Join(Environment.NewLine, nonJsonStdoutLines);
+            return raw;
         }
 
         return $"{cliName} işlemi beklenmedik şekilde sonlandı (kod: {exitCode}).";
+    }
+
+    internal static bool LooksLikeAuthRequired(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return false;
+        }
+
+        return message.Contains("not logged in", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("please login", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("sign in", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("authenticate", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("401", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("api key", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("oturum", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? TryGetString(JsonElement element, string propertyName)

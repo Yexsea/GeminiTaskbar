@@ -26,11 +26,14 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     private const uint StartfUseShowWindow = 0x00000001;
     private const uint StartfUseStdHandles = 0x00000100;
     private const short SwHide = 0;
+    private const uint CreateSuspended = 0x00000004;
     private const uint CreateNoWindow = 0x08000000;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint ExtendedStartupInfoPresent = 0x00080000;
     private const uint HandleFlagInherit = 0x00000001;
     private static readonly IntPtr ProcThreadAttributePseudoConsole = new(0x00020016);
+    // Serializes inheritable pipe creation + CreateProcess so concurrent launches cannot leak pipe handles across child trees.
+    private static readonly object ProcessLaunchLock = new();
 
     private readonly object _desktopLock = new();
     private readonly string _desktopName;
@@ -55,14 +58,26 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         }
 
         // Primary path: headless ConPTY + explicit UTF-8 pipes (zero console flashes on Windows 11).
-        HiddenProcessSession? conPtySession = TryStartWithConPty(startInfo, jobTracker, out Exception? conPtyEx);
+        HiddenProcessSession? conPtySession;
+        Exception? conPtyEx;
+        lock (ProcessLaunchLock)
+        {
+            conPtySession = TryStartWithConPty(startInfo, jobTracker, out conPtyEx);
+        }
+
         if (conPtySession is not null)
         {
             return conPtySession;
         }
 
         // Fallback path: hidden Win32 desktop + CREATE_NO_WINDOW (for older OS builds without ConPTY).
-        HiddenProcessSession? desktopSession = TryStartOnHiddenDesktop(startInfo, jobTracker, out Exception? desktopEx);
+        HiddenProcessSession? desktopSession;
+        Exception? desktopEx;
+        lock (ProcessLaunchLock)
+        {
+            desktopSession = TryStartOnHiddenDesktop(startInfo, jobTracker, out desktopEx);
+        }
+
         if (desktopSession is not null)
         {
             return desktopSession;
@@ -204,7 +219,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 lpProcessAttributes: IntPtr.Zero,
                 lpThreadAttributes: IntPtr.Zero,
                 bInheritHandles: true,
-                dwCreationFlags: ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
+                dwCreationFlags: ExtendedStartupInfoPresent | CreateUnicodeEnvironment | CreateSuspended,
                 lpEnvironment: envBlock,
                 lpCurrentDirectory: workDir,
                 ref siEx,
@@ -223,8 +238,10 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 return null;
             }
 
-            CloseIfValid(pi.hThread);
+            // Assign to Job Object BEFORE resuming the primary thread so no grandchild can escape the job.
             jobTracker?.TryAssignProcessHandle(pi.hProcess);
+            _ = ResumeThread(pi.hThread);
+            CloseIfValid(pi.hThread);
 
             // Continuously drain ConPTY output on a background task so child console writes never block.
             var ptyOutSafe = new SafeFileHandle(ptyOutRead, ownsHandle: true);
@@ -360,7 +377,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 lpProcessAttributes: IntPtr.Zero,
                 lpThreadAttributes: IntPtr.Zero,
                 bInheritHandles: true,
-                dwCreationFlags: CreateNoWindow | CreateUnicodeEnvironment,
+                dwCreationFlags: CreateNoWindow | CreateUnicodeEnvironment | CreateSuspended,
                 lpEnvironment: envBlock,
                 lpCurrentDirectory: workDir,
                 ref si,
@@ -377,8 +394,9 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 return null;
             }
 
-            CloseIfValid(pi.hThread);
             jobTracker?.TryAssignProcessHandle(pi.hProcess);
+            _ = ResumeThread(pi.hThread);
+            CloseIfValid(pi.hThread);
 
             var outSafe = new SafeFileHandle(outRead, ownsHandle: true);
             outRead = IntPtr.Zero;
@@ -678,6 +696,21 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         uint dwFlags,
         out IntPtr phPC);
 
+    private const uint DuplicateSameAccess = 0x00000002;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(
+        IntPtr hSourceProcessHandle,
+        IntPtr hSourceHandle,
+        IntPtr hTargetProcessHandle,
+        out IntPtr lpTargetHandle,
+        uint dwDesiredAccess,
+        bool bInheritHandle,
+        uint dwOptions);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern void ClosePseudoConsole(IntPtr hPC);
 
@@ -736,6 +769,9 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         string? lpCurrentDirectory,
         ref STARTUPINFOEX lpStartupInfo,
         out PROCESS_INFORMATION lpProcessInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr hThread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
@@ -821,37 +857,79 @@ internal sealed class HiddenProcessSession : IDisposable
             return;
         }
 
-        await Task.Run(() =>
+        cancellationToken.ThrowIfCancellationRequested();
+
+        SafeWaitHandle? dupHandle = null;
+        lock (_handleLock)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            if (_disposed || _processHandle == IntPtr.Zero)
             {
-                uint wait;
-                lock (_handleLock)
-                {
-                    if (_disposed || _processHandle == IntPtr.Zero)
-                    {
-                        return;
-                    }
-
-                    wait = WaitForSingleObject(_processHandle, 25);
-                    if (wait != WaitTimeout)
-                    {
-                        if (wait == WaitObject0 && GetExitCodeProcess(_processHandle, out uint code))
-                        {
-                            _hasExited = true;
-                            _exitCode = unchecked((int)code);
-                        }
-
-                        // Exit cleanly on WAIT_OBJECT_0 or WAIT_FAILED (never spin infinitely).
-                        return;
-                    }
-                }
-
-                Thread.Sleep(15);
+                return;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-        }, cancellationToken).ConfigureAwait(false);
+            if (WaitForSingleObject(_processHandle, 0) == WaitObject0)
+            {
+                if (GetExitCodeProcess(_processHandle, out uint code))
+                {
+                    _hasExited = true;
+                    _exitCode = unchecked((int)code);
+                }
+
+                return;
+            }
+
+            IntPtr currentProc = GetCurrentProcess();
+            if (DuplicateHandle(currentProc, _processHandle, currentProc, out IntPtr dup, 0, false, DuplicateSameAccess) &&
+                dup != IntPtr.Zero)
+            {
+                dupHandle = new SafeWaitHandle(dup, ownsHandle: true);
+            }
+        }
+
+        if (dupHandle is null)
+        {
+            return;
+        }
+
+        using var waitHandle = new NativeProcessWaitHandle(dupHandle);
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RegisteredWaitHandle? reg = null;
+
+        try
+        {
+            reg = ThreadPool.RegisterWaitForSingleObject(
+                waitHandle,
+                static (state, _) => ((TaskCompletionSource<bool>)state!).TrySetResult(true),
+                tcs,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
+
+            using (cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetCanceled(), tcs))
+            {
+                await tcs.Task.ConfigureAwait(false);
+            }
+
+            lock (_handleLock)
+            {
+                if (!_disposed && _processHandle != IntPtr.Zero && GetExitCodeProcess(_processHandle, out uint code))
+                {
+                    _hasExited = true;
+                    _exitCode = unchecked((int)code);
+                }
+            }
+        }
+        finally
+        {
+            reg?.Unregister(null);
+        }
+    }
+
+    private sealed class NativeProcessWaitHandle : WaitHandle
+    {
+        public NativeProcessWaitHandle(SafeWaitHandle handle)
+        {
+            SafeWaitHandle = handle;
+        }
     }
 
     public void KillTree()
@@ -956,6 +1034,21 @@ internal sealed class HiddenProcessSession : IDisposable
         try { return process.Id; } catch { return 0; }
     }
 
+    private const uint DuplicateSameAccess = 0x00000002;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(
+        IntPtr hSourceProcessHandle,
+        IntPtr hSourceHandle,
+        IntPtr hTargetProcessHandle,
+        out IntPtr lpTargetHandle,
+        uint dwDesiredAccess,
+        bool bInheritHandle,
+        uint dwOptions);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern void ClosePseudoConsole(IntPtr hPC);
 
@@ -967,6 +1060,9 @@ internal sealed class HiddenProcessSession : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr hThread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);

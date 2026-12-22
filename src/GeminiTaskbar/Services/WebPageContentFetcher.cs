@@ -20,17 +20,21 @@ public sealed class WebPageContentFetcher
 
     private static readonly HttpClient SharedClient = CreateHttpClient();
 
+    private static readonly Regex MetaCharsetRegex = new(
+        @"<meta\b[^>]*charset\s*=\s*[""']?\s*([A-Za-z0-9_\-]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Regex TitleRegex = new(
         @"<title\b[^>]*>(.*?)</title>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static readonly Regex HtmlCommentRegex = new(
-        @"<!--[\s\S]*?-->",
+        @"<!--[\s\S]*?(?:-->|$)",
         RegexOptions.Compiled);
 
     private static readonly Regex IgnoredBlocksRegex = new(
-        @"<(script|style|noscript|svg)\b[^>]*>.*?</\1>",
-        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        @"<(script|style|noscript|svg)\b[^>]*>[\s\S]*?(?:</\1>|$)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex HtmlTagRegex = new(
         @"<[^>]+>",
@@ -39,6 +43,11 @@ public sealed class WebPageContentFetcher
     private static readonly Regex WhitespaceRegex = new(
         @"\s+",
         RegexOptions.Compiled);
+
+    static WebPageContentFetcher()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
 
     public static async Task<WebPageFetchResult> FetchReadableTextAsync(
         string url,
@@ -65,6 +74,16 @@ public sealed class WebPageContentFetcher
                     null,
                     null,
                     $"Sayfa yüklenemedi (HTTP {(int)response.StatusCode}).");
+            }
+
+            string? mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (!IsSupportedTextMediaType(mediaType))
+            {
+                return new WebPageFetchResult(
+                    false,
+                    null,
+                    null,
+                    $"Desteklenmeyen içerik türü ({mediaType ?? "bilinmeyen"}). Yalnızca metin ve HTML sayfaları okunabilir.");
             }
 
             string rawHtml = await ReadLimitedTextAsync(response.Content, cancellationToken)
@@ -103,6 +122,18 @@ public sealed class WebPageContentFetcher
         }
     }
 
+    internal static bool IsSupportedTextMediaType(string? mediaType)
+    {
+        if (string.IsNullOrWhiteSpace(mediaType))
+        {
+            return true;
+        }
+
+        string lower = mediaType.Trim().ToLowerInvariant();
+        return lower.StartsWith("text/", StringComparison.Ordinal)
+            || lower is "application/xhtml+xml" or "application/xml" or "application/json";
+    }
+
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient
@@ -136,11 +167,32 @@ public sealed class WebPageContentFetcher
             totalRead += read;
         }
 
-        Encoding encoding = ResolveEncoding(content.Headers.ContentType?.CharSet);
-        return encoding.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+        byte[] rawBytes = memory.GetBuffer();
+        int byteCount = (int)memory.Length;
+        string? charSet = content.Headers.ContentType?.CharSet;
+        if (string.IsNullOrWhiteSpace(charSet))
+        {
+            charSet = SniffMetaCharset(rawBytes, byteCount);
+        }
+
+        Encoding encoding = ResolveEncoding(charSet);
+        return encoding.GetString(rawBytes, 0, byteCount);
     }
 
-    private static Encoding ResolveEncoding(string? charSet)
+    internal static string? SniffMetaCharset(byte[] bytes, int length)
+    {
+        if (bytes.Length == 0 || length <= 0)
+        {
+            return null;
+        }
+
+        int probeLen = Math.Min(length, 4096);
+        string asciiHead = Encoding.ASCII.GetString(bytes, 0, probeLen);
+        Match match = MetaCharsetRegex.Match(asciiHead);
+        return match.Success ? match.Groups[1].Value.Trim() : null;
+    }
+
+    internal static Encoding ResolveEncoding(string? charSet)
     {
         if (!string.IsNullOrWhiteSpace(charSet))
         {
@@ -157,7 +209,7 @@ public sealed class WebPageContentFetcher
         return Encoding.UTF8;
     }
 
-    private static string? ExtractTitle(string html)
+    internal static string? ExtractTitle(string html)
     {
         Match match = TitleRegex.Match(html);
         if (!match.Success)
@@ -170,7 +222,7 @@ public sealed class WebPageContentFetcher
         return string.IsNullOrEmpty(collapsed) ? null : collapsed;
     }
 
-    private static string ExtractPlainText(string html)
+    internal static string ExtractPlainText(string html)
     {
         string withoutComments = HtmlCommentRegex.Replace(html, " ");
         string stripped = IgnoredBlocksRegex.Replace(withoutComments, " ");

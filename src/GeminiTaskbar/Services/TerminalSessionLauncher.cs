@@ -172,7 +172,10 @@ public sealed class TerminalSessionLauncher
 
         foreach (string arg in args)
         {
-            sb.Append(' ').Append(QuotePowerShellLiteral(arg));
+            // Windows PowerShell 5.1 strips bare '"' inside single-quoted literals passed to native EXEs
+            // unless escaped as '\"'.
+            string psNativeArg = arg.Replace("\"", "\\\"");
+            sb.Append(' ').Append(QuotePowerShellLiteral(psNativeArg));
         }
 
         return sb.ToString();
