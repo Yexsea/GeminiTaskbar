@@ -9,10 +9,16 @@ using Microsoft.Win32.SafeHandles;
 namespace GeminiTaskbar.Interop;
 
 /// <summary>
-/// Launches headless CLI processes on a dedicated invisible Win32 desktop (CreateDesktopW)
-/// with CREATE_NO_WINDOW and SW_HIDE. Because lpDesktop is kernel-inherited by every child
-/// and grandchild process (e.g., git.exe, conhost.exe, cmd.exe), no console window can ever
-/// flash on the user's visible desktop or steal foreground focus.
+/// Launches headless CLI processes attached to an in-memory Windows PseudoConsole (ConPTY)
+/// with explicit redirected stdin/stdout/stderr pipes and hidden desktop isolation.
+///
+/// Why ConPTY + explicit pipes?
+/// On Windows 11, launching a CLI with CREATE_NO_WINDOW alone leaves child processes
+/// (such as git.exe or cmd.exe spawned by agy/node) without an attached console; when a
+/// grandchild allocates a console, Windows 11 delegates via COM to WindowsTerminal.exe
+/// on the visible desktop, causing brief CMD/Terminal flashes. Attaching an in-memory
+/// headless ConPTY gives the entire process tree a single invisible console that children
+/// inherit silently, while explicit STD handles keep stdout/stderr pure UTF-8 NDJSON.
 /// </summary>
 internal sealed class HiddenDesktopLauncher : IDisposable
 {
@@ -22,7 +28,9 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     private const short SwHide = 0;
     private const uint CreateNoWindow = 0x08000000;
     private const uint CreateUnicodeEnvironment = 0x00000400;
+    private const uint ExtendedStartupInfoPresent = 0x00080000;
     private const uint HandleFlagInherit = 0x00000001;
+    private static readonly IntPtr ProcThreadAttributePseudoConsole = new(0x00020016);
 
     private readonly object _desktopLock = new();
     private readonly string _desktopName;
@@ -45,6 +53,253 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         {
             return null;
         }
+
+        // Primary path: headless ConPTY + explicit UTF-8 pipes (zero console flashes on Windows 11).
+        HiddenProcessSession? conPtySession = TryStartWithConPty(startInfo, jobTracker, out Exception? conPtyEx);
+        if (conPtySession is not null)
+        {
+            return conPtySession;
+        }
+
+        // Fallback path: hidden Win32 desktop + CREATE_NO_WINDOW (for older OS builds without ConPTY).
+        HiddenProcessSession? desktopSession = TryStartOnHiddenDesktop(startInfo, jobTracker, out Exception? desktopEx);
+        if (desktopSession is not null)
+        {
+            return desktopSession;
+        }
+
+        startException = conPtyEx ?? desktopEx;
+        return null;
+    }
+
+    private HiddenProcessSession? TryStartWithConPty(
+        ProcessStartInfo startInfo,
+        ProcessJobTracker? jobTracker,
+        out Exception? startException)
+    {
+        startException = null;
+
+        IntPtr ptyInRead = IntPtr.Zero, ptyInWrite = IntPtr.Zero;
+        IntPtr ptyOutRead = IntPtr.Zero, ptyOutWrite = IntPtr.Zero;
+        IntPtr pseudoConsole = IntPtr.Zero;
+        IntPtr outRead = IntPtr.Zero, outWrite = IntPtr.Zero;
+        IntPtr errRead = IntPtr.Zero, errWrite = IntPtr.Zero;
+        IntPtr inRead = IntPtr.Zero, inWrite = IntPtr.Zero;
+        IntPtr envBlock = IntPtr.Zero;
+        IntPtr attrList = IntPtr.Zero;
+        bool attrListInitialized = false;
+
+        try
+        {
+            var saInherit = new SECURITY_ATTRIBUTES
+            {
+                nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
+                bInheritHandle = true
+            };
+
+            var saNoInherit = new SECURITY_ATTRIBUTES
+            {
+                nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
+                bInheritHandle = false
+            };
+
+            if (!CreatePipe(out ptyInRead, out ptyInWrite, ref saNoInherit, 0) ||
+                !CreatePipe(out ptyOutRead, out ptyOutWrite, ref saNoInherit, 0))
+            {
+                startException = new Win32Exception(Marshal.GetLastWin32Error());
+                CloseIfValid(ptyInRead, ptyInWrite, ptyOutRead, ptyOutWrite);
+                return null;
+            }
+
+            int hr = CreatePseudoConsole(new COORD { X = 120, Y = 30 }, ptyInRead, ptyOutWrite, 0, out pseudoConsole);
+            CloseIfValid(ptyInRead, ptyOutWrite);
+            ptyInRead = ptyOutWrite = IntPtr.Zero;
+
+            if (hr != 0 || pseudoConsole == IntPtr.Zero)
+            {
+                startException = Marshal.GetExceptionForHR(hr) ?? new Win32Exception(hr);
+                CloseIfValid(ptyInWrite, ptyOutRead);
+                return null;
+            }
+
+            if (!CreatePipe(out outRead, out outWrite, ref saInherit, 0) ||
+                !CreatePipe(out errRead, out errWrite, ref saInherit, 0) ||
+                !CreatePipe(out inRead, out inWrite, ref saInherit, 0))
+            {
+                startException = new Win32Exception(Marshal.GetLastWin32Error());
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, outWrite, errRead, errWrite, inRead, inWrite);
+                return null;
+            }
+
+            _ = SetHandleInformation(outRead, HandleFlagInherit, 0);
+            _ = SetHandleInformation(errRead, HandleFlagInherit, 0);
+            _ = SetHandleInformation(inWrite, HandleFlagInherit, 0);
+
+            IntPtr attrSize = IntPtr.Zero;
+            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attrSize);
+            if (attrSize == IntPtr.Zero)
+            {
+                startException = new Win32Exception(Marshal.GetLastWin32Error());
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, outWrite, errRead, errWrite, inRead, inWrite);
+                return null;
+            }
+
+            attrList = Marshal.AllocHGlobal(attrSize);
+            if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref attrSize))
+            {
+                startException = new Win32Exception(Marshal.GetLastWin32Error());
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, outWrite, errRead, errWrite, inRead, inWrite);
+                return null;
+            }
+
+            attrListInitialized = true;
+
+            if (!UpdateProcThreadAttribute(
+                    attrList,
+                    0,
+                    ProcThreadAttributePseudoConsole,
+                    pseudoConsole,
+                    (IntPtr)IntPtr.Size,
+                    IntPtr.Zero,
+                    IntPtr.Zero))
+            {
+                startException = new Win32Exception(Marshal.GetLastWin32Error());
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, outWrite, errRead, errWrite, inRead, inWrite);
+                return null;
+            }
+
+            string commandLine = BuildWindowsCommandLine(startInfo.FileName, startInfo.ArgumentList);
+            var cmdBuffer = new StringBuilder(commandLine);
+
+            string envString = BuildUnicodeEnvironmentBlock(startInfo);
+            envBlock = Marshal.StringToHGlobalUni(envString);
+
+            IntPtr hiddenDesktop = EnsureDesktopCreated();
+            var siEx = new STARTUPINFOEX
+            {
+                StartupInfo = new STARTUPINFO
+                {
+                    cb = Marshal.SizeOf<STARTUPINFOEX>(),
+                    lpDesktop = hiddenDesktop != IntPtr.Zero ? $"WinSta0\\{_desktopName}" : null,
+                    dwFlags = StartfUseStdHandles | StartfUseShowWindow,
+                    wShowWindow = SwHide,
+                    hStdInput = inRead,
+                    hStdOutput = outWrite,
+                    hStdError = errWrite
+                },
+                lpAttributeList = attrList
+            };
+
+            string? workDir = string.IsNullOrWhiteSpace(startInfo.WorkingDirectory)
+                ? null
+                : startInfo.WorkingDirectory;
+
+            bool created = CreateProcessEx(
+                lpApplicationName: null,
+                lpCommandLine: cmdBuffer,
+                lpProcessAttributes: IntPtr.Zero,
+                lpThreadAttributes: IntPtr.Zero,
+                bInheritHandles: true,
+                dwCreationFlags: ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
+                lpEnvironment: envBlock,
+                lpCurrentDirectory: workDir,
+                ref siEx,
+                out PROCESS_INFORMATION pi);
+
+            // Close child-side pipe ends and stdin write end (signals immediate EOF to the CLI).
+            CloseIfValid(outWrite, errWrite, inRead, inWrite);
+            outWrite = errWrite = inRead = inWrite = IntPtr.Zero;
+
+            if (!created)
+            {
+                int err = Marshal.GetLastWin32Error();
+                startException = new Win32Exception(err);
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, errRead);
+                return null;
+            }
+
+            CloseIfValid(pi.hThread);
+            jobTracker?.TryAssignProcessHandle(pi.hProcess);
+
+            // Continuously drain ConPTY output on a background task so child console writes never block.
+            var ptyOutSafe = new SafeFileHandle(ptyOutRead, ownsHandle: true);
+            ptyOutRead = IntPtr.Zero;
+            StartConPtyDrainTask(ptyOutSafe);
+
+            var outSafe = new SafeFileHandle(outRead, ownsHandle: true);
+            outRead = IntPtr.Zero;
+            var errSafe = new SafeFileHandle(errRead, ownsHandle: true);
+            errRead = IntPtr.Zero;
+
+            StreamReader stdoutReader;
+            StreamReader stderrReader;
+            try
+            {
+                stdoutReader = new StreamReader(
+                    new FileStream(outSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
+                    Encoding.UTF8);
+                stderrReader = new StreamReader(
+                    new FileStream(errSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
+                    Encoding.UTF8);
+            }
+            catch
+            {
+                outSafe.Dispose();
+                errSafe.Dispose();
+                ClosePseudoConsole(pseudoConsole);
+                CloseIfValid(ptyInWrite, pi.hProcess);
+                throw;
+            }
+
+            return new HiddenProcessSession(
+                pi.hProcess,
+                pi.dwProcessId,
+                stdoutReader,
+                stderrReader,
+                pseudoConsole,
+                ptyInWrite);
+        }
+        catch (Exception ex)
+        {
+            startException = ex;
+            if (pseudoConsole != IntPtr.Zero)
+            {
+                try { ClosePseudoConsole(pseudoConsole); } catch { }
+            }
+
+            CloseIfValid(ptyInRead, ptyInWrite, ptyOutRead, ptyOutWrite, outRead, outWrite, errRead, errWrite, inRead, inWrite);
+            return null;
+        }
+        finally
+        {
+            if (attrListInitialized)
+            {
+                DeleteProcThreadAttributeList(attrList);
+            }
+
+            if (attrList != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(attrList);
+            }
+
+            if (envBlock != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(envBlock);
+            }
+        }
+    }
+
+    private HiddenProcessSession? TryStartOnHiddenDesktop(
+        ProcessStartInfo startInfo,
+        ProcessJobTracker? jobTracker,
+        out Exception? startException)
+    {
+        startException = null;
 
         IntPtr desktop = EnsureDesktopCreated();
         if (desktop == IntPtr.Zero)
@@ -87,7 +342,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
             var si = new STARTUPINFO
             {
                 cb = Marshal.SizeOf<STARTUPINFO>(),
-                lpDesktop = _desktopName,
+                lpDesktop = $"WinSta0\\{_desktopName}",
                 dwFlags = StartfUseStdHandles | StartfUseShowWindow,
                 wShowWindow = SwHide,
                 hStdInput = inRead,
@@ -111,7 +366,6 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 ref si,
                 out PROCESS_INFORMATION pi);
 
-            // Close child-side pipe ends and stdin write end (signals immediate EOF to the CLI).
             CloseIfValid(outWrite, errWrite, inRead, inWrite);
             outWrite = errWrite = inRead = inWrite = IntPtr.Zero;
 
@@ -126,7 +380,6 @@ internal sealed class HiddenDesktopLauncher : IDisposable
             CloseIfValid(pi.hThread);
             jobTracker?.TryAssignProcessHandle(pi.hProcess);
 
-            // Transfer raw pipe handles to SafeFileHandles immediately so catch block never double-closes.
             var outSafe = new SafeFileHandle(outRead, ownsHandle: true);
             outRead = IntPtr.Zero;
             var errSafe = new SafeFileHandle(errRead, ownsHandle: true);
@@ -166,6 +419,26 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 Marshal.FreeHGlobal(envBlock);
             }
         }
+    }
+
+    private static void StartConPtyDrainTask(SafeFileHandle ptyOutSafe)
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var stream = new FileStream(ptyOutSafe, FileAccess.Read, bufferSize: 4096, isAsync: false);
+                byte[] buffer = new byte[4096];
+                while (stream.Read(buffer, 0, buffer.Length) > 0)
+                {
+                    // Discard stray console-only writes cleanly.
+                }
+            }
+            catch
+            {
+                // Expected when ConPTY closes on process exit.
+            }
+        });
     }
 
     internal static string BuildWindowsCommandLine(string executable, IReadOnlyList<string> arguments)
@@ -332,6 +605,13 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct COORD
+    {
+        public short X;
+        public short Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct SECURITY_ATTRIBUTES
     {
         public int nLength;
@@ -362,6 +642,13 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         public IntPtr hStdError;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFOEX
+    {
+        public STARTUPINFO StartupInfo;
+        public IntPtr lpAttributeList;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_INFORMATION
     {
@@ -382,6 +669,37 @@ internal sealed class HiddenDesktopLauncher : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool CloseDesktop(IntPtr hDesktop);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern int CreatePseudoConsole(
+        COORD size,
+        IntPtr hInput,
+        IntPtr hOutput,
+        uint dwFlags,
+        out IntPtr phPC);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void ClosePseudoConsole(IntPtr hPC);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool InitializeProcThreadAttributeList(
+        IntPtr lpAttributeList,
+        int dwAttributeCount,
+        int dwFlags,
+        ref IntPtr lpSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool UpdateProcThreadAttribute(
+        IntPtr lpAttributeList,
+        uint dwFlags,
+        IntPtr Attribute,
+        IntPtr lpValue,
+        IntPtr cbSize,
+        IntPtr lpPreviousValue,
+        IntPtr lpReturnSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CreatePipe(
@@ -406,6 +724,19 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         ref STARTUPINFO lpStartupInfo,
         out PROCESS_INFORMATION lpProcessInformation);
 
+    [DllImport("kernel32.dll", EntryPoint = "CreateProcessW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessEx(
+        string? lpApplicationName,
+        StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes,
+        IntPtr lpThreadAttributes,
+        bool bInheritHandles,
+        uint dwCreationFlags,
+        IntPtr lpEnvironment,
+        string? lpCurrentDirectory,
+        ref STARTUPINFOEX lpStartupInfo,
+        out PROCESS_INFORMATION lpProcessInformation);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 }
@@ -418,6 +749,8 @@ internal sealed class HiddenProcessSession : IDisposable
     private readonly object _handleLock = new();
     private readonly Process? _fallbackProcess;
     private IntPtr _processHandle;
+    private IntPtr _pseudoConsole;
+    private IntPtr _ptyInputWrite;
     private bool _hasExited;
     private int _exitCode = -1;
     private bool _disposed;
@@ -430,9 +763,13 @@ internal sealed class HiddenProcessSession : IDisposable
         IntPtr processHandle,
         int processId,
         StreamReader stdout,
-        StreamReader stderr)
+        StreamReader stderr,
+        IntPtr pseudoConsole = default,
+        IntPtr ptyInputWrite = default)
     {
         _processHandle = processHandle;
+        _pseudoConsole = pseudoConsole;
+        _ptyInputWrite = ptyInputWrite;
         ProcessId = processId;
         StandardOutput = stdout;
         StandardError = stderr;
@@ -571,6 +908,9 @@ internal sealed class HiddenProcessSession : IDisposable
 
     public void Dispose()
     {
+        IntPtr pcToClose;
+        IntPtr ptyInToClose;
+
         lock (_handleLock)
         {
             if (_disposed)
@@ -585,10 +925,25 @@ internal sealed class HiddenProcessSession : IDisposable
                 _ = CloseHandle(_processHandle);
                 _processHandle = IntPtr.Zero;
             }
+
+            pcToClose = _pseudoConsole;
+            _pseudoConsole = IntPtr.Zero;
+            ptyInToClose = _ptyInputWrite;
+            _ptyInputWrite = IntPtr.Zero;
         }
 
         try { StandardOutput.Dispose(); } catch { }
         try { StandardError.Dispose(); } catch { }
+
+        if (pcToClose != IntPtr.Zero)
+        {
+            try { ClosePseudoConsole(pcToClose); } catch { }
+        }
+
+        if (ptyInToClose != IntPtr.Zero && ptyInToClose != new IntPtr(-1))
+        {
+            _ = CloseHandle(ptyInToClose);
+        }
 
         if (_fallbackProcess is not null)
         {
@@ -600,6 +955,9 @@ internal sealed class HiddenProcessSession : IDisposable
     {
         try { return process.Id; } catch { return 0; }
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern void ClosePseudoConsole(IntPtr hPC);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);

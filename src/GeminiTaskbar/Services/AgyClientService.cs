@@ -434,6 +434,9 @@ public sealed partial class AgyClientService : IDisposable
         };
 
         ApplyMergedEnvironmentPath(psi);
+        psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        psi.Environment["NO_COLOR"] = "1";
+        psi.Environment["TERM"] = "dumb";
 
         if (IsBatchScript(executablePath))
         {
