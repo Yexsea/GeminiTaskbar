@@ -1222,6 +1222,11 @@ public partial class QuickAnswerWindow : Window
         _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
 
         ConversationStateChanged?.Invoke(false);
+        if (_currentProvider == AiProvider.Gemini)
+        {
+            _agyService.ResetWarmGeminiConversation(onlyIfUsed: true);
+            _agyService.WarmUpGemini(_currentModel, _currentExePath);
+        }
         FocusBarRequested?.Invoke();
     }
 

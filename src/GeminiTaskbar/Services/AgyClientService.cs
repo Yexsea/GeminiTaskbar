@@ -22,6 +22,7 @@ public sealed partial class AgyClientService : IDisposable
     private static readonly TimeSpan StreamInactivityTimeout = TimeSpan.FromSeconds(95);
     private static readonly TimeSpan CancelStderrWaitTimeout = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan MergedPathCacheDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WarmWorkerIdleTimeout = TimeSpan.FromSeconds(90);
     private static readonly ConcurrentDictionary<string, string> ExecutableCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object MergedPathLock = new();
     private static string? _cachedMergedPath;
@@ -29,6 +30,16 @@ public sealed partial class AgyClientService : IDisposable
 
     private readonly ProcessJobTracker _jobTracker = new();
     private readonly HiddenDesktopLauncher _hiddenLauncher = new();
+    private readonly object _warmWorkerLock = new();
+    private readonly Timer _warmIdleReaper;
+    private WarmAgyWorker? _warmWorker;
+    private bool _warmStartInFlight;
+    private bool _disposed;
+
+    public AgyClientService()
+    {
+        _warmIdleReaper = new Timer(OnWarmIdleReapTick, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
 
     public Task<AgyStreamChunk> StreamPromptAsync(
         string prompt,
@@ -94,6 +105,26 @@ public sealed partial class AgyClientService : IDisposable
         string cliName = GetCliName(provider);
         string? currentConversationId = string.IsNullOrWhiteSpace(conversationId) ? null : conversationId.Trim();
         string cacheKey = $"{provider}:{exePath?.Trim() ?? string.Empty}";
+
+        // Fast path for Gemini: reuse a warm persistent `agy --input-format stream-json` worker
+        // so Turn 1 (pre-warmed on focus) and Turn 2+ skip the ~2.5s cold boot and spawn zero new processes.
+        if (provider == AiProvider.Gemini && !_disposed)
+        {
+            AgyStreamChunk? warmResult = await TryStreamViaWarmGeminiWorkerAsync(
+                prompt,
+                model,
+                currentConversationId,
+                exePath,
+                onDelta,
+                onConversationId,
+                onStatus,
+                cancellationToken).ConfigureAwait(false);
+
+            if (warmResult is not null)
+            {
+                return warmResult;
+            }
+        }
 
         // Discover and launch on a background thread on an invisible Win32 desktop so zero console
         // windows can ever flash (even from grandchild processes like git.exe or conhost.exe).
@@ -515,6 +546,573 @@ public sealed partial class AgyClientService : IDisposable
 
         args.Add("-p");
         args.Add(prompt);
+    }
+
+    internal static void AppendGeminiStreamWorkerArguments(ICollection<string> args, string model)
+    {
+        args.Add("--no-server");
+        args.Add("--sandbox");
+        args.Add("--effort");
+        args.Add("low");
+        args.Add("--print-timeout");
+        args.Add("90s");
+        args.Add("--input-format");
+        args.Add("stream-json");
+        args.Add("--output-format");
+        args.Add("stream-json");
+        args.Add("--disable-slash-commands");
+
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            args.Add("--model");
+            args.Add(model.Trim());
+        }
+    }
+
+    internal static string BuildGeminiStreamInputPayload(string prompt)
+    {
+        return JsonSerializer.Serialize(new
+        {
+            @event = "user",
+            message = new { content = prompt }
+        });
+    }
+
+    /// <summary>
+    /// Pre-warms a headless persistent `agy` worker in the background (e.g. when the taskbar pill gains focus)
+    /// so the user's upcoming prompt gets an immediate answer with zero cold-boot wait or console flash.
+    /// Automatically reaped after 90 seconds of idle inactivity to keep idle RAM lean.
+    /// </summary>
+    public void WarmUpGemini(string model, string? exePath)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        string normModel = string.IsNullOrWhiteSpace(model) ? "gemini-4-hydrogen-low" : model.Trim();
+        string normExe = string.IsNullOrWhiteSpace(exePath) ? "agy" : exePath.Trim();
+
+        lock (_warmWorkerLock)
+        {
+            if (_warmStartInFlight)
+            {
+                return;
+            }
+
+            if (_warmWorker is not null && _warmWorker.IsHealthy)
+            {
+                if (_warmWorker.MatchesConfig(normModel, normExe))
+                {
+                    _warmWorker.Touch();
+                    return;
+                }
+
+                if (_warmWorker.IsBusy)
+                {
+                    return;
+                }
+
+                WarmAgyWorker old = _warmWorker;
+                _warmWorker = null;
+                _ = Task.Run(old.Dispose);
+            }
+
+            _warmStartInFlight = true;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                WarmAgyWorker? created = StartWarmGeminiWorker(normModel, normExe);
+                WarmAgyWorker? toDispose = null;
+
+                lock (_warmWorkerLock)
+                {
+                    _warmStartInFlight = false;
+                    if (_disposed || _warmWorker is not null)
+                    {
+                        toDispose = created;
+                    }
+                    else
+                    {
+                        _warmWorker = created;
+                    }
+                }
+
+                toDispose?.Dispose();
+            }
+            catch
+            {
+                lock (_warmWorkerLock)
+                {
+                    _warmStartInFlight = false;
+                }
+            }
+        });
+    }
+
+    /// <summary>
+    /// Retires any used warm Gemini worker when starting a brand-new conversation or changing model/provider.
+    /// </summary>
+    public void ResetWarmGeminiConversation(bool onlyIfUsed = true)
+    {
+        WarmAgyWorker? toDispose = null;
+        lock (_warmWorkerLock)
+        {
+            if (_warmWorker is not null && !_warmWorker.IsBusy && (!onlyIfUsed || _warmWorker.TurnsCompleted > 0))
+            {
+                toDispose = _warmWorker;
+                _warmWorker = null;
+            }
+        }
+
+        if (toDispose is not null)
+        {
+            _ = Task.Run(toDispose.Dispose);
+        }
+    }
+
+    private async Task<AgyStreamChunk?> TryStreamViaWarmGeminiWorkerAsync(
+        string prompt,
+        string model,
+        string? requestedConversationId,
+        string? exePath,
+        Action<string> onDelta,
+        Action<string>? onConversationId,
+        Action<string>? onStatus,
+        CancellationToken cancellationToken)
+    {
+        string normModel = string.IsNullOrWhiteSpace(model) ? "gemini-4-hydrogen-low" : model.Trim();
+        string normExe = string.IsNullOrWhiteSpace(exePath) ? "agy" : exePath.Trim();
+
+        WarmAgyWorker? worker = null;
+        WarmAgyWorker? staleToDispose = null;
+        bool needSpawn = false;
+
+        lock (_warmWorkerLock)
+        {
+            if (_warmWorker is not null && _warmWorker.IsHealthy && !_warmWorker.IsBusy && _warmWorker.MatchesConfig(normModel, normExe))
+            {
+                bool canReuseForFresh = requestedConversationId is null && _warmWorker.TurnsCompleted == 0;
+                bool canReuseForContinue = requestedConversationId is not null
+                    && string.Equals(_warmWorker.ConversationId, requestedConversationId, StringComparison.Ordinal);
+
+                if (canReuseForFresh || canReuseForContinue)
+                {
+                    worker = _warmWorker;
+                    worker.IsBusy = true;
+                    worker.Touch();
+                }
+                else if (requestedConversationId is null)
+                {
+                    // Previous worker already belongs to an older chat; retire it and start a fresh persistent one.
+                    staleToDispose = _warmWorker;
+                    _warmWorker = null;
+                    needSpawn = true;
+                }
+            }
+            else if (requestedConversationId is null)
+            {
+                if (_warmWorker is not null && !_warmWorker.IsBusy)
+                {
+                    staleToDispose = _warmWorker;
+                    _warmWorker = null;
+                }
+
+                needSpawn = true;
+            }
+        }
+
+        if (staleToDispose is not null)
+        {
+            _ = Task.Run(staleToDispose.Dispose);
+        }
+
+        if (worker is null && !needSpawn)
+        {
+            // Resuming an older conversation ID not hosted by our live worker -> let single-shot `agy --conversation` handle it.
+            return null;
+        }
+
+        if (worker is null)
+        {
+            // If pre-warm is already in flight on a fresh chat, wait briefly (up to 4s) for it instead of spawning a second agy!
+            bool waitedForInFlight = false;
+            for (int i = 0; i < 80; i++)
+            {
+                bool stillStarting;
+                lock (_warmWorkerLock)
+                {
+                    if (_warmWorker is not null && _warmWorker.IsHealthy && !_warmWorker.IsBusy &&
+                        _warmWorker.TurnsCompleted == 0 && _warmWorker.MatchesConfig(normModel, normExe))
+                    {
+                        worker = _warmWorker;
+                        worker.IsBusy = true;
+                        worker.Touch();
+                        break;
+                    }
+
+                    stillStarting = _warmStartInFlight;
+                }
+
+                if (!stillStarting)
+                {
+                    break;
+                }
+
+                waitedForInFlight = true;
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (worker is null && !waitedForInFlight)
+            {
+                worker = await Task.Run(() => StartWarmGeminiWorker(normModel, normExe), cancellationToken).ConfigureAwait(false);
+                if (worker is null)
+                {
+                    return null;
+                }
+
+                worker.IsBusy = true;
+                WarmAgyWorker? displaced = null;
+                lock (_warmWorkerLock)
+                {
+                    if (_disposed)
+                    {
+                        displaced = worker;
+                        worker = null;
+                    }
+                    else
+                    {
+                        if (_warmWorker is not null && !_warmWorker.IsBusy)
+                        {
+                            displaced = _warmWorker;
+                        }
+
+                        _warmWorker = worker;
+                    }
+                }
+
+                displaced?.Dispose();
+                if (worker is null)
+                {
+                    return null;
+                }
+            }
+        }
+
+        if (worker is null)
+        {
+            return null;
+        }
+
+        bool streamedAnyDelta = false;
+        bool workerBroken = false;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(StreamInactivityTimeout);
+            using var cancelReg = timeoutCts.Token.Register(() => worker.Session.KillTree());
+
+            bool initOk = await worker.WaitForInitAsync(timeoutCts.Token).ConfigureAwait(false);
+            if (!initOk || worker.Session.StandardInput is null)
+            {
+                workerBroken = true;
+                return null;
+            }
+
+            string? currentConvId = worker.ConversationId ?? requestedConversationId;
+            if (!string.IsNullOrWhiteSpace(currentConvId))
+            {
+                onConversationId?.Invoke(currentConvId);
+            }
+
+            string payload = BuildGeminiStreamInputPayload(prompt);
+            await worker.Session.StandardInput.WriteLineAsync(payload.AsMemory(), timeoutCts.Token).ConfigureAwait(false);
+            await worker.Session.StandardInput.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            var accumulated = new StringBuilder();
+            bool receivedResultEvent = false;
+            string? finalResponse = null;
+            string? errorMessage = null;
+            string? notifiedConvId = currentConvId;
+
+            void NotifyConvId(string? id)
+            {
+                if (string.IsNullOrWhiteSpace(id)) return;
+                string trimmed = id.Trim();
+                currentConvId = trimmed;
+                worker.ConversationId = trimmed;
+                if (!string.Equals(notifiedConvId, trimmed, StringComparison.Ordinal))
+                {
+                    notifiedConvId = trimmed;
+                    onConversationId?.Invoke(trimmed);
+                }
+            }
+
+            while (!receivedResultEvent)
+            {
+                timeoutCts.Token.ThrowIfCancellationRequested();
+
+                string? line = await worker.Session.StandardOutput
+                    .ReadLineAsync(timeoutCts.Token)
+                    .ConfigureAwait(false);
+
+                if (line is null)
+                {
+                    workerBroken = true;
+                    break;
+                }
+
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                timeoutCts.CancelAfter(StreamInactivityTimeout);
+
+                ProcessNdjsonLine(
+                    AiProvider.Gemini,
+                    line,
+                    NotifyConvId,
+                    delta =>
+                    {
+                        streamedAnyDelta = true;
+                        accumulated.Append(delta);
+                        onDelta(delta);
+                    },
+                    status => onStatus?.Invoke(status),
+                    ref receivedResultEvent,
+                    ref finalResponse,
+                    ref errorMessage,
+                    () => streamedAnyDelta);
+            }
+
+            if (workerBroken && !receivedResultEvent)
+            {
+                // Fall back seamlessly to single-shot if nothing was streamed yet.
+                return streamedAnyDelta
+                    ? new AgyStreamChunk(null, currentConvId, true, accumulated.ToString(), "agy bağlantısı beklenmedik şekilde kesildi.")
+                    : null;
+            }
+
+            worker.TurnsCompleted++;
+            worker.Touch();
+
+            if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                workerBroken = true;
+                return new AgyStreamChunk(
+                    null,
+                    currentConvId,
+                    true,
+                    finalResponse ?? (accumulated.Length > 0 ? accumulated.ToString() : null),
+                    errorMessage);
+            }
+
+            string? resolved = !string.IsNullOrEmpty(finalResponse)
+                ? finalResponse
+                : (accumulated.Length > 0 ? accumulated.ToString() : null);
+
+            return new AgyStreamChunk(null, currentConvId, true, resolved, null);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            workerBroken = true;
+            return new AgyStreamChunk(
+                null,
+                worker.ConversationId,
+                true,
+                null,
+                "agy yanıtı zaman aşımına uğradı (95 sn). Tekrar deneyin veya Terminalde Aç ile oturumu kontrol edin.");
+        }
+        catch (OperationCanceledException)
+        {
+            workerBroken = true;
+            throw;
+        }
+        catch
+        {
+            workerBroken = true;
+            return null;
+        }
+        finally
+        {
+            if (workerBroken)
+            {
+                worker.MarkFaulted();
+                lock (_warmWorkerLock)
+                {
+                    if (ReferenceEquals(_warmWorker, worker))
+                    {
+                        _warmWorker = null;
+                    }
+                }
+
+                _ = Task.Run(worker.Dispose);
+            }
+            else
+            {
+                lock (_warmWorkerLock)
+                {
+                    worker.IsBusy = false;
+                    worker.Touch();
+                }
+            }
+        }
+    }
+
+    private WarmAgyWorker? StartWarmGeminiWorker(string model, string exePath)
+    {
+        var candidates = ResolveExecutableCandidates(AiProvider.Gemini, exePath);
+        string workspaceDir = EnsureIsolatedWorkspaceDirectory();
+
+        foreach (string candidate in candidates)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = candidate,
+                WorkingDirectory = workspaceDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+            ApplyMergedEnvironmentPath(psi);
+            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            psi.Environment["NO_COLOR"] = "1";
+            psi.Environment["TERM"] = "dumb";
+            AppendGeminiStreamWorkerArguments(psi.ArgumentList, model);
+
+            HiddenProcessSession? session = _hiddenLauncher.TryStart(psi, _jobTracker, out _, keepStdinOpen: true);
+            if (session is not null)
+            {
+                string cacheKey = $"{AiProvider.Gemini}:{exePath}";
+                ExecutableCache[cacheKey] = candidate;
+                return new WarmAgyWorker(session, model, exePath);
+            }
+        }
+
+        return null;
+    }
+
+    private void OnWarmIdleReapTick(object? state)
+    {
+        WarmAgyWorker? expired = null;
+        lock (_warmWorkerLock)
+        {
+            if (_warmWorker is not null &&
+                !_warmWorker.IsBusy &&
+                (DateTime.UtcNow - _warmWorker.LastUsedUtc) >= WarmWorkerIdleTimeout)
+            {
+                expired = _warmWorker;
+                _warmWorker = null;
+            }
+        }
+
+        expired?.Dispose();
+    }
+
+    private sealed class WarmAgyWorker : IDisposable
+    {
+        private readonly Task<bool> _initTask;
+        private readonly Task _stderrDrainTask;
+        private volatile bool _faulted;
+        private volatile bool _disposed;
+
+        public HiddenProcessSession Session { get; }
+        public string Model { get; }
+        public string ExePath { get; }
+        public string? ConversationId { get; set; }
+        public int TurnsCompleted { get; set; }
+        public bool IsBusy { get; set; }
+        public DateTime LastUsedUtc { get; private set; } = DateTime.UtcNow;
+
+        public bool IsHealthy => !_disposed && !_faulted && Session.ExitCode == -1;
+
+        public WarmAgyWorker(HiddenProcessSession session, string model, string exePath)
+        {
+            Session = session;
+            Model = model;
+            ExePath = exePath;
+            _stderrDrainTask = ReadAllSafeAsync(session.StandardError);
+            _initTask = ReadUntilInitAsync();
+        }
+
+        public bool MatchesConfig(string model, string exePath) =>
+            string.Equals(Model, model, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(ExePath, exePath, StringComparison.OrdinalIgnoreCase);
+
+        public void Touch() => LastUsedUtc = DateTime.UtcNow;
+
+        public void MarkFaulted() => _faulted = true;
+
+        public Task<bool> WaitForInitAsync(CancellationToken ct) => _initTask.WaitAsync(ct);
+
+        private async Task<bool> ReadUntilInitAsync()
+        {
+            try
+            {
+                while (!_disposed && !_faulted)
+                {
+                    string? line = await Session.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+                    if (line is null)
+                    {
+                        _faulted = true;
+                        return false;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        using JsonDocument doc = JsonDocument.Parse(line);
+                        JsonElement root = doc.RootElement;
+                        string? ev = TryGetString(root, "event");
+                        string? convId = TryGetString(root, "conversation_id");
+                        if (!string.IsNullOrWhiteSpace(convId))
+                        {
+                            ConversationId = convId.Trim();
+                        }
+
+                        if (string.Equals(ev, "init", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Touch();
+                            return true;
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // Ignore non-JSON banner lines during startup.
+                    }
+                }
+            }
+            catch
+            {
+                _faulted = true;
+            }
+
+            return false;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _faulted = true;
+
+            try { Session.StandardInput?.Close(); } catch { }
+            try { Session.KillTree(); } catch { }
+            try { Session.Dispose(); } catch { }
+        }
     }
 
     internal static void AppendClaudeArguments(
@@ -1220,11 +1818,9 @@ public sealed partial class AgyClientService : IDisposable
     {
         try
         {
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Yakishi",
-                "GeminiTaskbar",
-                "CliWorkspace");
+            // Keep CLI workspace inside %TEMP% (guaranteed outside any user .git repository)
+            // so agy does not walk up into a repo and spawn 16+ git.exe probes on every launch.
+            string dir = Path.Combine(Path.GetTempPath(), "GeminiTaskbar_CliWorkspace");
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -1420,6 +2016,17 @@ public sealed partial class AgyClientService : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
+        _warmIdleReaper.Dispose();
+
+        WarmAgyWorker? worker;
+        lock (_warmWorkerLock)
+        {
+            worker = _warmWorker;
+            _warmWorker = null;
+        }
+
+        worker?.Dispose();
         _hiddenLauncher.Dispose();
         _jobTracker.Dispose();
     }

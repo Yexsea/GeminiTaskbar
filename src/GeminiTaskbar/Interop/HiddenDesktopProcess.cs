@@ -49,7 +49,8 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     public HiddenProcessSession? TryStart(
         ProcessStartInfo startInfo,
         ProcessJobTracker? jobTracker,
-        out Exception? startException)
+        out Exception? startException,
+        bool keepStdinOpen = false)
     {
         startException = null;
         if (_disposed)
@@ -62,7 +63,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         Exception? conPtyEx;
         lock (ProcessLaunchLock)
         {
-            conPtySession = TryStartWithConPty(startInfo, jobTracker, out conPtyEx);
+            conPtySession = TryStartWithConPty(startInfo, jobTracker, out conPtyEx, keepStdinOpen);
         }
 
         if (conPtySession is not null)
@@ -75,7 +76,7 @@ internal sealed class HiddenDesktopLauncher : IDisposable
         Exception? desktopEx;
         lock (ProcessLaunchLock)
         {
-            desktopSession = TryStartOnHiddenDesktop(startInfo, jobTracker, out desktopEx);
+            desktopSession = TryStartOnHiddenDesktop(startInfo, jobTracker, out desktopEx, keepStdinOpen);
         }
 
         if (desktopSession is not null)
@@ -90,7 +91,8 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     private HiddenProcessSession? TryStartWithConPty(
         ProcessStartInfo startInfo,
         ProcessJobTracker? jobTracker,
-        out Exception? startException)
+        out Exception? startException,
+        bool keepStdinOpen)
     {
         startException = null;
 
@@ -225,16 +227,22 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 ref siEx,
                 out PROCESS_INFORMATION pi);
 
-            // Close child-side pipe ends and stdin write end (signals immediate EOF to the CLI).
-            CloseIfValid(outWrite, errWrite, inRead, inWrite);
-            outWrite = errWrite = inRead = inWrite = IntPtr.Zero;
+            // Close child-side pipe ends; close stdin write end unless persistent stdin streaming is requested.
+            CloseIfValid(outWrite, errWrite, inRead);
+            outWrite = errWrite = inRead = IntPtr.Zero;
+            if (!keepStdinOpen)
+            {
+                CloseIfValid(inWrite);
+                inWrite = IntPtr.Zero;
+            }
 
             if (!created)
             {
                 int err = Marshal.GetLastWin32Error();
                 startException = new Win32Exception(err);
                 ClosePseudoConsole(pseudoConsole);
-                CloseIfValid(ptyInWrite, ptyOutRead, outRead, errRead);
+                CloseIfValid(ptyInWrite, ptyOutRead, outRead, errRead, inWrite);
+                inWrite = IntPtr.Zero;
                 return null;
             }
 
@@ -252,9 +260,16 @@ internal sealed class HiddenDesktopLauncher : IDisposable
             outRead = IntPtr.Zero;
             var errSafe = new SafeFileHandle(errRead, ownsHandle: true);
             errRead = IntPtr.Zero;
+            SafeFileHandle? inSafe = null;
+            if (keepStdinOpen && inWrite != IntPtr.Zero)
+            {
+                inSafe = new SafeFileHandle(inWrite, ownsHandle: true);
+                inWrite = IntPtr.Zero;
+            }
 
             StreamReader stdoutReader;
             StreamReader stderrReader;
+            StreamWriter? stdinWriter = null;
             try
             {
                 stdoutReader = new StreamReader(
@@ -263,11 +278,21 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 stderrReader = new StreamReader(
                     new FileStream(errSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
                     Encoding.UTF8);
+                if (inSafe is not null)
+                {
+                    stdinWriter = new StreamWriter(
+                        new FileStream(inSafe, FileAccess.Write, bufferSize: 4096, isAsync: false),
+                        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                    {
+                        NewLine = "\n"
+                    };
+                }
             }
             catch
             {
                 outSafe.Dispose();
                 errSafe.Dispose();
+                inSafe?.Dispose();
                 ClosePseudoConsole(pseudoConsole);
                 CloseIfValid(ptyInWrite, pi.hProcess);
                 throw;
@@ -279,7 +304,8 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 stdoutReader,
                 stderrReader,
                 pseudoConsole,
-                ptyInWrite);
+                ptyInWrite,
+                stdinWriter);
         }
         catch (Exception ex)
         {
@@ -314,7 +340,8 @@ internal sealed class HiddenDesktopLauncher : IDisposable
     private HiddenProcessSession? TryStartOnHiddenDesktop(
         ProcessStartInfo startInfo,
         ProcessJobTracker? jobTracker,
-        out Exception? startException)
+        out Exception? startException,
+        bool keepStdinOpen)
     {
         startException = null;
 
@@ -383,14 +410,20 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 ref si,
                 out PROCESS_INFORMATION pi);
 
-            CloseIfValid(outWrite, errWrite, inRead, inWrite);
-            outWrite = errWrite = inRead = inWrite = IntPtr.Zero;
+            CloseIfValid(outWrite, errWrite, inRead);
+            outWrite = errWrite = inRead = IntPtr.Zero;
+            if (!keepStdinOpen)
+            {
+                CloseIfValid(inWrite);
+                inWrite = IntPtr.Zero;
+            }
 
             if (!created)
             {
                 int err = Marshal.GetLastWin32Error();
                 startException = new Win32Exception(err);
-                CloseIfValid(outRead, errRead);
+                CloseIfValid(outRead, errRead, inWrite);
+                inWrite = IntPtr.Zero;
                 return null;
             }
 
@@ -402,9 +435,16 @@ internal sealed class HiddenDesktopLauncher : IDisposable
             outRead = IntPtr.Zero;
             var errSafe = new SafeFileHandle(errRead, ownsHandle: true);
             errRead = IntPtr.Zero;
+            SafeFileHandle? inSafe = null;
+            if (keepStdinOpen && inWrite != IntPtr.Zero)
+            {
+                inSafe = new SafeFileHandle(inWrite, ownsHandle: true);
+                inWrite = IntPtr.Zero;
+            }
 
             StreamReader stdoutReader;
             StreamReader stderrReader;
+            StreamWriter? stdinWriter = null;
             try
             {
                 stdoutReader = new StreamReader(
@@ -413,16 +453,26 @@ internal sealed class HiddenDesktopLauncher : IDisposable
                 stderrReader = new StreamReader(
                     new FileStream(errSafe, FileAccess.Read, bufferSize: 4096, isAsync: false),
                     Encoding.UTF8);
+                if (inSafe is not null)
+                {
+                    stdinWriter = new StreamWriter(
+                        new FileStream(inSafe, FileAccess.Write, bufferSize: 4096, isAsync: false),
+                        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                    {
+                        NewLine = "\n"
+                    };
+                }
             }
             catch
             {
                 outSafe.Dispose();
                 errSafe.Dispose();
+                inSafe?.Dispose();
                 CloseIfValid(pi.hProcess);
                 throw;
             }
 
-            return new HiddenProcessSession(pi.hProcess, pi.dwProcessId, stdoutReader, stderrReader);
+            return new HiddenProcessSession(pi.hProcess, pi.dwProcessId, stdoutReader, stderrReader, stdin: stdinWriter);
         }
         catch (Exception ex)
         {
@@ -794,6 +844,7 @@ internal sealed class HiddenProcessSession : IDisposable
     public int ProcessId { get; }
     public StreamReader StandardOutput { get; }
     public StreamReader StandardError { get; }
+    public StreamWriter? StandardInput { get; }
 
     public HiddenProcessSession(
         IntPtr processHandle,
@@ -801,7 +852,8 @@ internal sealed class HiddenProcessSession : IDisposable
         StreamReader stdout,
         StreamReader stderr,
         IntPtr pseudoConsole = default,
-        IntPtr ptyInputWrite = default)
+        IntPtr ptyInputWrite = default,
+        StreamWriter? stdin = null)
     {
         _processHandle = processHandle;
         _pseudoConsole = pseudoConsole;
@@ -809,14 +861,16 @@ internal sealed class HiddenProcessSession : IDisposable
         ProcessId = processId;
         StandardOutput = stdout;
         StandardError = stderr;
+        StandardInput = stdin;
     }
 
-    public HiddenProcessSession(Process fallbackProcess)
+    public HiddenProcessSession(Process fallbackProcess, bool keepStdinOpen = false)
     {
         _fallbackProcess = fallbackProcess;
         ProcessId = SafeGetPid(fallbackProcess);
         StandardOutput = fallbackProcess.StandardOutput;
         StandardError = fallbackProcess.StandardError;
+        StandardInput = keepStdinOpen ? fallbackProcess.StandardInput : null;
     }
 
     public int ExitCode
@@ -1010,6 +1064,7 @@ internal sealed class HiddenProcessSession : IDisposable
             _ptyInputWrite = IntPtr.Zero;
         }
 
+        try { StandardInput?.Dispose(); } catch { }
         try { StandardOutput.Dispose(); } catch { }
         try { StandardError.Dispose(); } catch { }
 

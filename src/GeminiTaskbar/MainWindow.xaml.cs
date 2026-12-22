@@ -315,6 +315,10 @@ public partial class MainWindow : Window
 
         _activeProvider = provider;
         _settings.ActiveProvider = AiProviderMetadata.ToKey(provider);
+        if (provider != AiProvider.Gemini)
+        {
+            _agyService.ResetWarmGeminiConversation(onlyIfUsed: false);
+        }
 
         ApplyProviderVisuals();
         SyncProviderSubmenuChecks();
@@ -1178,6 +1182,12 @@ public partial class MainWindow : Window
         _isFocused = true;
         UpdatePillVisualState();
         UpdateInputUiState();
+
+        // Pre-warm Gemini worker in parallel while the user types so Enter delivers near-instant replies.
+        if (_activeProvider == AiProvider.Gemini && _settings.PreferAgyQuickAnswer && !_hasActiveQuickConversation)
+        {
+            _agyService.WarmUpGemini(GetActiveProviderModel(), GetActiveProviderExePath());
+        }
     }
 
     private void PromptTextBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
