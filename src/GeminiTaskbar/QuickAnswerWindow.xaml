@@ -2,37 +2,43 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Hızlı Yanıt"
-        Width="490"
-        MaxHeight="540"
+        Width="444"
+        MaxHeight="520"
         SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
+        ShowActivated="False"
         Topmost="True"
         ResizeMode="NoResize"
-        UseLayoutRounding="False"
-        SnapsToDevicePixels="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
         TextOptions.TextRenderingMode="Grayscale"
         TextOptions.TextFormattingMode="Ideal"
         PreviewKeyDown="OnWindowPreviewKeyDown">
 
     <Window.Resources>
-        <SolidColorBrush x:Key="CardSurfaceBrush" Color="#F41E2028" />
-        <SolidColorBrush x:Key="CardBorderBrush" Color="#44FFFFFF" />
-        <SolidColorBrush x:Key="DividerBrush" Color="#1FFFFFFF" />
-        <SolidColorBrush x:Key="PromptChipBrush" Color="#FF2A2D38" />
-        <SolidColorBrush x:Key="PromptChipBorderBrush" Color="#24FFFFFF" />
-        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#FFF2F4F8" />
-        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#FFB7BFCE" />
-        <SolidColorBrush x:Key="MutedTextBrush" Color="#FF8891A3" />
+        <SolidColorBrush x:Key="CardSurfaceBrush" Color="#F5202127" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#26FFFFFF" />
+        <SolidColorBrush x:Key="TopHighlightBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="SubtleHairlineBrush" Color="#12FFFFFF" />
+        <SolidColorBrush x:Key="SubtleHoverBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="SubtlePressedBrush" Color="#24FFFFFF" />
+        <SolidColorBrush x:Key="FooterSurfaceBrush" Color="#0CFFFFFF" />
+        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#FFF5F6FA" />
+        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#FFB4BCCB" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#FF8892A4" />
         <SolidColorBrush x:Key="AccentBrush" Color="#FF8AB4F8" />
-        <SolidColorBrush x:Key="ErrorBannerBackground" Color="#33FF5C5C" />
-        <SolidColorBrush x:Key="ErrorBannerBorder" Color="#66FF6B6B" />
-        <SolidColorBrush x:Key="ErrorTextForeground" Color="#FFFFB8B8" />
-        <SolidColorBrush x:Key="StopButtonBackground" Color="#2BFF6B6B" />
-        <SolidColorBrush x:Key="StopButtonBorder" Color="#5CFF6B6B" />
-        <SolidColorBrush x:Key="StopButtonForeground" Color="#FFFFC9C9" />
+        <SolidColorBrush x:Key="AccentTrackBrush" Color="#248AB4F8" />
+        <SolidColorBrush x:Key="ErrorBannerBackground" Color="#24FF5C5C" />
+        <SolidColorBrush x:Key="ErrorBannerBorder" Color="#50FF6B6B" />
+        <SolidColorBrush x:Key="ErrorTextForeground" Color="#FFFFC2C2" />
+        <SolidColorBrush x:Key="StopButtonBackground" Color="#22FF5C5C" />
+        <SolidColorBrush x:Key="StopButtonHoverBackground" Color="#38FF5C5C" />
+        <SolidColorBrush x:Key="StopButtonForeground" Color="#FFFFB8B8" />
+        <SolidColorBrush x:Key="ScrollThumbBrush" Color="#3C8894A8" />
+        <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#6E8894A8" />
 
         <Style x:Key="SlimScrollBarThumbStyle" TargetType="Thumb">
             <Setter Property="OverridesDefaultStyle" Value="True" />
@@ -41,15 +47,15 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
                         <Border x:Name="ThumbBorder"
-                                Background="#428894A8"
+                                Background="{DynamicResource ScrollThumbBrush}"
                                 CornerRadius="3"
                                 Margin="1,2" />
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#7A8894A8" />
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#AA8894A8" />
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -59,8 +65,8 @@
 
         <Style TargetType="ScrollBar">
             <Setter Property="OverridesDefaultStyle" Value="True" />
-            <Setter Property="Width" Value="7" />
-            <Setter Property="MinWidth" Value="7" />
+            <Setter Property="Width" Value="6" />
+            <Setter Property="MinWidth" Value="6" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -77,51 +83,15 @@
             </Setter>
         </Style>
 
-        <Style x:Key="HeaderActionButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#14808898" />
-            <Setter Property="BorderBrush" Value="#2E808898" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Padding" Value="8,0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="ButtonBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#2C808898" />
-                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#48808898" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonBorder" Property="Background" Value="#3E808898" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="HeaderIconButtonStyle" TargetType="Button">
+        <!-- Native Windows 11 Fluent borderless icon button -->
+        <Style x:Key="FluentIconButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-            <Setter Property="Width" Value="26" />
-            <Setter Property="Height" Value="26" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -130,16 +100,20 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="IconBorder"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="7">
+                                CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="IconBorder" Property="Background" Value="#24808898" />
+                                <Setter TargetName="IconBorder" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="IconBorder" Property="Background" Value="#38808898" />
+                                <Setter TargetName="IconBorder" Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.38" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -147,23 +121,25 @@
             </Setter>
         </Style>
 
-        <Style x:Key="HeaderCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource HeaderIconButtonStyle}">
+        <!-- Windows 11 Fluent Close button (subtle red fill on hover) -->
+        <Style x:Key="FluentCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource FluentIconButtonStyle}">
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="CloseBorder"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="7">
+                                CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CloseBorder" Property="Background" Value="#CCDC2626" />
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#E0C42B1C" />
                                 <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CloseBorder" Property="Background" Value="#E6B91C1C" />
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#FFA82417" />
                                 <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -172,41 +148,39 @@
             </Setter>
         </Style>
 
-        <Style x:Key="FooterPillButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#22808898" />
-            <Setter Property="BorderBrush" Value="#36808898" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <!-- Windows 11 Subtle Text+Icon Action Button (borderless at rest, soft hover fill) -->
+        <Style x:Key="FluentSubtleActionStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
             <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="11.8" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Height" Value="28" />
-            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Padding" Value="9,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="PillBorder"
+                        <Border x:Name="ActionBorder"
                                 Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7"
+                                CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="PillBorder" Property="Background" Value="#36808898" />
-                                <Setter TargetName="PillBorder" Property="BorderBrush" Value="#52808898" />
+                                <Setter TargetName="ActionBorder" Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="PillBorder" Property="Background" Value="#48808898" />
+                                <Setter TargetName="ActionBorder" Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.45" />
+                                <Setter Property="Opacity" Value="0.38" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -214,29 +188,27 @@
             </Setter>
         </Style>
 
-        <Style x:Key="FooterStopButtonStyle" TargetType="Button" BasedOn="{StaticResource FooterPillButtonStyle}">
+        <!-- Fluent Stop Action Button -->
+        <Style x:Key="FluentStopActionStyle" TargetType="Button" BasedOn="{StaticResource FluentSubtleActionStyle}">
             <Setter Property="Background" Value="{DynamicResource StopButtonBackground}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource StopButtonBorder}" />
             <Setter Property="Foreground" Value="{DynamicResource StopButtonForeground}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="StopBorder"
                                 Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7"
+                                CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="StopBorder" Property="Background" Value="#42FF6B6B" />
-                                <Setter TargetName="StopBorder" Property="BorderBrush" Value="#80FF6B6B" />
+                                <Setter TargetName="StopBorder" Property="Background" Value="{DynamicResource StopButtonHoverBackground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="StopBorder" Property="Background" Value="#58FF6B6B" />
+                                <Setter TargetName="StopBorder" Property="Background" Value="{DynamicResource StopButtonHoverBackground}" />
+                                <Setter Property="Opacity" Value="0.88" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -244,60 +216,66 @@
             </Setter>
         </Style>
 
-        <Storyboard x:Key="LoadingDotsStoryboard" RepeatBehavior="Forever">
-            <DoubleAnimation Storyboard.TargetName="Dot1"
+        <!-- Windows 11 Indeterminate Accent Progress Glide -->
+        <Storyboard x:Key="ProgressGlideStoryboard" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="ProgressBarSlide"
+                             Storyboard.TargetProperty="X"
+                             From="-140" To="460"
+                             Duration="0:0:1.25">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseInOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+
+        <Storyboard x:Key="PulseDotStoryboard" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="ThinkingPulseDot"
                              Storyboard.TargetProperty="Opacity"
-                             From="0.3" To="1.0"
-                             Duration="0:0:0.45"
-                             AutoReverse="True"
-                             BeginTime="0:0:0.0" />
-            <DoubleAnimation Storyboard.TargetName="Dot2"
-                             Storyboard.TargetProperty="Opacity"
-                             From="0.3" To="1.0"
-                             Duration="0:0:0.45"
-                             AutoReverse="True"
-                             BeginTime="0:0:0.15" />
-            <DoubleAnimation Storyboard.TargetName="Dot3"
-                             Storyboard.TargetProperty="Opacity"
-                             From="0.3" To="1.0"
-                             Duration="0:0:0.45"
-                             AutoReverse="True"
-                             BeginTime="0:0:0.30" />
+                             From="0.32" To="1.0"
+                             Duration="0:0:0.65"
+                             AutoReverse="True" />
         </Storyboard>
     </Window.Resources>
 
-    <Grid Margin="8,10,8,4" Background="#01000000">
+    <!-- Transparent outer margin gives native room for the Fluent drop shadow -->
+    <Grid Margin="10,12,10,6" Background="#01000000">
         <Border x:Name="RootCard"
                 Background="{DynamicResource CardSurfaceBrush}"
                 BorderBrush="{DynamicResource CardBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="14"
+                CornerRadius="12"
                 Opacity="0">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="CardSlideTransform" Y="0" />
             </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect Color="#000000"
-                                  BlurRadius="12"
-                                  ShadowDepth="2"
+                                  BlurRadius="20"
+                                  ShadowDepth="4"
                                   Direction="270"
-                                  Opacity="0.36" />
+                                  Opacity="0.34" />
             </Border.Effect>
 
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Header (draggable when clicking empty space; automatically pins card if dragged) -->
+                <!-- Subtle top inner specular rim (Windows 11 Fluent flyout highlight) -->
+                <Border Grid.Row="0"
+                        Height="1"
+                        VerticalAlignment="Top"
+                        Margin="12,0,12,0"
+                        Background="{DynamicResource TopHighlightBrush}"
+                        IsHitTestVisible="False" />
+
+                <!-- Clean, Minimal, Draggable Windows 11 Flyout Header -->
                 <Grid x:Name="HeaderGrid"
                       Grid.Row="0"
-                      Margin="14,10,10,8"
+                      Margin="16,11,10,8"
                       Background="Transparent"
                       MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                     <Grid.ColumnDefinitions>
@@ -313,117 +291,85 @@
                                Width="16"
                                Height="16"
                                RenderOptions.BitmapScalingMode="HighQuality"
-                               Margin="0,0,8,0"
+                               Margin="0,0,9,0"
                                VerticalAlignment="Center" />
                         <TextBlock x:Name="HeaderTitleText"
                                    Text="Gemini"
                                    FontFamily="Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI"
-                                   FontSize="13.5"
+                                   FontSize="13.2"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource PrimaryTextBrush}"
                                    VerticalAlignment="Center" />
-                        <Border x:Name="ModelBadgeBorder"
-                                Background="#248AB4F8"
-                                BorderBrush="#408AB4F8"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="7,1.5"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center">
-                            <TextBlock x:Name="ModelBadgeText"
-                                       Text="Hydrogen"
-                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontSize="10.5"
-                                       FontWeight="Medium"
-                                       Foreground="{DynamicResource AccentBrush}" />
-                        </Border>
-                        <TextBlock x:Name="ResponseMetaText"
-                                   Text=""
-                                   FontFamily="Segoe UI Variable Text, Segoe UI"
-                                   FontSize="10.5"
+                        <TextBlock Text="·"
+                                   FontSize="13"
                                    Foreground="{DynamicResource MutedTextBrush}"
-                                   Margin="7,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Visibility="Collapsed" />
+                                   Margin="6,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="ModelBadgeText"
+                                   Text="Helium Low"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11.8"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
                     </StackPanel>
 
+                    <!-- Native Windows 11 Segoe Fluent Icon Actions -->
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
                         <Button x:Name="OpenInTerminalButton"
-                                Style="{StaticResource HeaderActionButtonStyle}"
-                                Content="&gt;_ Terminal"
-                                ToolTip="Bu sohbeti etkileşimli terminal ekranında devam ettir"
-                                Margin="0,0,4,0"
+                                Style="{StaticResource FluentIconButtonStyle}"
+                                Content="&#xE756;"
+                                ToolTip="Bu sohbeti etkileşimli terminalde devam ettir"
+                                Margin="0,0,2,0"
                                 Click="OnOpenInTerminalClick" />
-                        <Button x:Name="OpenInGeminiButton"
-                                Style="{StaticResource HeaderActionButtonStyle}"
-                                Content="Uygulama"
-                                ToolTip="Bu soruyu Gemini masaüstü uygulamasında aç"
-                                Margin="0,0,4,0"
-                                Click="OnOpenInGeminiClick" />
                         <Button x:Name="PinButton"
-                                Style="{StaticResource HeaderIconButtonStyle}"
-                                Content="📌"
-                                FontSize="11.5"
+                                Style="{StaticResource FluentIconButtonStyle}"
+                                Content="&#xE718;"
                                 ToolTip="Pencereyi sabitle (dışarı tıklayınca kapanmasın)"
                                 Margin="0,0,2,0"
                                 Click="OnPinToggleClick" />
                         <Button x:Name="NewChatButton"
-                                Style="{StaticResource HeaderIconButtonStyle}"
-                                ToolTip="Yeni Sohbet (Sohbeti temizle)"
+                                Style="{StaticResource FluentIconButtonStyle}"
+                                Content="&#xE710;"
+                                ToolTip="Yeni sohbet"
                                 Margin="0,0,2,0"
-                                Click="OnNewChatClick">
-                            <Path Data="M 6,1 L 6,11 M 1,6 L 11,6"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.6"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  Width="12"
-                                  Height="12"
-                                  Stretch="Uniform" />
-                        </Button>
+                                Click="OnNewChatClick" />
                         <Button x:Name="CloseButton"
-                                Style="{StaticResource HeaderCloseButtonStyle}"
-                                Content="✕"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
+                                Style="{StaticResource FluentCloseButtonStyle}"
+                                Content="&#xE8BB;"
                                 ToolTip="Kapat (Esc)"
                                 Click="OnCloseClick" />
                     </StackPanel>
                 </Grid>
 
-                <!-- Top divider -->
-                <Border Grid.Row="1"
-                        Height="1"
-                        Background="{DynamicResource DividerBrush}"
-                        Margin="14,0" />
+                <!-- Sleek 2px Windows 11 Indeterminate Progress Bar (visible only while streaming) -->
+                <Grid x:Name="ProgressTrack"
+                      Grid.Row="1"
+                      Height="2"
+                      Margin="16,0,16,2"
+                      ClipToBounds="True"
+                      Visibility="Collapsed">
+                    <Border Background="{DynamicResource AccentTrackBrush}"
+                            CornerRadius="1" />
+                    <Border Width="130"
+                            Height="2"
+                            HorizontalAlignment="Left"
+                            CornerRadius="1"
+                            Background="{DynamicResource AccentBrush}">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="ProgressBarSlide" X="-140" />
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
 
-                <!-- Single-turn user prompt chip (hidden in multi-turn mode since turns render inline) -->
-                <Border x:Name="PromptChipBorder"
-                        Grid.Row="2"
-                        Margin="14,10,14,4"
-                        Padding="10,6"
-                        Background="{DynamicResource PromptChipBrush}"
-                        BorderBrush="{DynamicResource PromptChipBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10">
-                    <TextBlock x:Name="PromptChipText"
-                               Foreground="{DynamicResource PrimaryTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="12.5"
-                               TextWrapping="Wrap"
-                               MaxHeight="64"
-                               TextTrimming="CharacterEllipsis" />
-                </Border>
-
-                <!-- Scrollable rich Markdown conversation body -->
+                <!-- Airy Scrollable Conversation Stream (User bubbles + AI Markdown) -->
                 <ScrollViewer x:Name="ResponseScrollViewer"
-                              Grid.Row="3"
-                              Margin="14,4,6,8"
-                              Padding="0,0,8,0"
+                              Grid.Row="2"
+                              Margin="16,4,6,10"
+                              Padding="0,2,10,2"
                               MinHeight="56"
-                              MaxHeight="310"
+                              MaxHeight="388"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
@@ -437,64 +383,56 @@
                                                   IsSelectionEnabled="True"
                                                   PreviewMouseWheel="OnResponseViewerPreviewMouseWheel" />
 
+                        <!-- Calm Thinking Indicator (no cluttered boxes) -->
                         <StackPanel x:Name="LoadingPanel"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center"
-                                    Margin="1,8,0,6"
+                                    Margin="2,6,0,6"
                                     Visibility="Collapsed">
-                            <Ellipse x:Name="Dot1"
-                                     Width="6"
-                                     Height="6"
+                            <Ellipse x:Name="ThinkingPulseDot"
+                                     Width="7"
+                                     Height="7"
                                      Fill="{DynamicResource AccentBrush}"
-                                     Opacity="0.35"
-                                     Margin="0,0,4,0" />
-                            <Ellipse x:Name="Dot2"
-                                     Width="6"
-                                     Height="6"
-                                     Fill="{DynamicResource AccentBrush}"
-                                     Opacity="0.35"
-                                     Margin="0,0,4,0" />
-                            <Ellipse x:Name="Dot3"
-                                     Width="6"
-                                     Height="6"
-                                     Fill="{DynamicResource AccentBrush}"
-                                     Opacity="0.35"
-                                     Margin="0,0,8,0" />
+                                     Margin="0,0,8,0"
+                                     VerticalAlignment="Center" />
                             <TextBlock x:Name="LoadingStatusText"
-                                       Text="Yanıt hazırlanıyor..."
-                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Text="Düşünüyor..."
+                                       Foreground="{DynamicResource MutedTextBrush}"
                                        FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontSize="12.5"
+                                       FontSize="12.2"
                                        VerticalAlignment="Center" />
                         </StackPanel>
 
+                        <!-- Clean Fluent Error Card -->
                         <Border x:Name="ErrorBanner"
                                 Background="{DynamicResource ErrorBannerBackground}"
                                 BorderBrush="{DynamicResource ErrorBannerBorder}"
                                 BorderThickness="1"
                                 CornerRadius="8"
-                                Padding="10,7"
+                                Padding="12,9"
                                 Margin="0,6,0,2"
                                 Visibility="Collapsed">
                             <StackPanel>
                                 <TextBlock x:Name="ErrorText"
                                            Foreground="{DynamicResource ErrorTextForeground}"
                                            FontFamily="Segoe UI Variable Text, Segoe UI"
-                                           FontSize="12"
+                                           FontSize="12.2"
+                                           LineHeight="18"
                                            TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <Button x:Name="RetryButton"
-                                            Style="{StaticResource HeaderActionButtonStyle}"
+                                            Style="{StaticResource FluentSubtleActionStyle}"
                                             Content="Tekrar Dene"
-                                            Margin="0,0,6,0"
+                                            Foreground="{DynamicResource PrimaryTextBrush}"
+                                            Margin="0,0,4,0"
                                             Click="OnRetryClick" />
                                     <Button x:Name="ErrorTerminalButton"
-                                            Style="{StaticResource HeaderActionButtonStyle}"
-                                            Content="&gt;_ Terminalde Aç"
-                                            Margin="0,0,6,0"
+                                            Style="{StaticResource FluentSubtleActionStyle}"
+                                            Content="Terminalde Aç"
+                                            Margin="0,0,4,0"
                                             Click="OnOpenInTerminalClick" />
                                     <Button x:Name="ErrorSettingsButton"
-                                            Style="{StaticResource HeaderActionButtonStyle}"
+                                            Style="{StaticResource FluentSubtleActionStyle}"
                                             Content="Ayarlar"
                                             Click="OnOpenSettingsClick" />
                                 </StackPanel>
@@ -503,96 +441,79 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Bottom divider -->
-                <Border Grid.Row="4"
-                        Height="1"
-                        Background="{DynamicResource DividerBrush}"
-                        Margin="14,0" />
+                <!-- Whisper-Quiet Minimal Footer Band (NO duplicate input box — taskbar bar is the sole input!) -->
+                <Border Grid.Row="3"
+                        Background="{DynamicResource FooterSurfaceBrush}"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,12,12"
+                        Padding="16,6,10,6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                <!-- Footer: Inline follow-up input + Stop + Copy -->
-                <Grid Grid.Row="5" Margin="12,8,12,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ResponseMetaText"
+                                   Grid.Column="0"
+                                   Text=""
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11.2"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
 
-                    <Border x:Name="FollowUpInputBorder"
-                            Grid.Column="0"
-                            Background="{DynamicResource PromptChipBrush}"
-                            BorderBrush="{DynamicResource PromptChipBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="8,3,4,3"
-                            VerticalAlignment="Center">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="StopButton"
+                                    Style="{StaticResource FluentStopActionStyle}"
+                                    Margin="0,0,4,0"
+                                    Visibility="Collapsed"
+                                    Click="OnStopClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE71A;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="10.5"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,5,0" />
+                                    <TextBlock Text="Durdur" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                            <TextBlock x:Name="FollowUpPlaceholderText"
-                                       Grid.Column="0"
-                                       Text="Devam sorusu yaz... (Enter)"
-                                       Foreground="{DynamicResource MutedTextBrush}"
-                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontSize="12"
-                                       VerticalAlignment="Center"
-                                       Margin="2,0,0,0"
-                                       IsHitTestVisible="False" />
+                            <Button x:Name="OpenInGeminiButton"
+                                    Style="{StaticResource FluentSubtleActionStyle}"
+                                    ToolTip="Bu soruyu Gemini masaüstü uygulamasında aç"
+                                    Margin="0,0,2,0"
+                                    Click="OnOpenInGeminiClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8A7;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,5,0" />
+                                    <TextBlock Text="Uygulama" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                            <TextBox x:Name="FollowUpTextBox"
-                                     Grid.Column="0"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                     CaretBrush="{DynamicResource AccentBrush}"
-                                     SelectionBrush="#668AB4F8"
-                                     FontFamily="Segoe UI Variable Text, Segoe UI"
-                                     FontSize="12.2"
-                                     VerticalContentAlignment="Center"
-                                     AcceptsReturn="False"
-                                     TextWrapping="Wrap"
-                                     MaxHeight="62"
-                                     VerticalScrollBarVisibility="Auto"
-                                     HorizontalScrollBarVisibility="Disabled"
-                                     Padding="1,2"
-                                     GotKeyboardFocus="OnFollowUpFocusChanged"
-                                     LostKeyboardFocus="OnFollowUpFocusChanged"
-                                     TextChanged="OnFollowUpTextChanged"
-                                     PreviewKeyDown="OnFollowUpPreviewKeyDown" />
-
-                            <Button x:Name="FollowUpSendButton"
-                                    Grid.Column="1"
-                                    Style="{StaticResource HeaderIconButtonStyle}"
-                                    Content="↑"
-                                    FontSize="13"
-                                    FontWeight="Bold"
-                                    Width="24"
-                                    Height="24"
-                                    Margin="4,0,0,0"
-                                    ToolTip="Devam sorusunu gönder (Enter)"
-                                    IsEnabled="False"
-                                    Click="OnFollowUpSendClick" />
-                        </Grid>
-                    </Border>
-
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center">
-                        <Button x:Name="StopButton"
-                                Style="{StaticResource FooterStopButtonStyle}"
-                                Content="Durdur"
-                                Margin="0,0,6,0"
-                                Visibility="Collapsed"
-                                Click="OnStopClick" />
-                        <Button x:Name="CopyButton"
-                                Style="{StaticResource FooterPillButtonStyle}"
-                                Content="Kopyala"
-                                MinWidth="68"
-                                Click="OnCopyClick" />
-                    </StackPanel>
-                </Grid>
+                            <Button x:Name="CopyButton"
+                                    Style="{StaticResource FluentSubtleActionStyle}"
+                                    ToolTip="Yanıtı kopyala (Ctrl+Shift+C)"
+                                    Click="OnCopyClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="CopyIconText"
+                                               Text="&#xE8C8;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="11.5"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,5,0" />
+                                    <TextBlock x:Name="CopyLabelText"
+                                               Text="Kopyala"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
     </Grid>

@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     private bool _isSending;
     private bool _isShuttingDown;
     private bool _isSettingsOpen;
+    private bool _hasActiveQuickConversation;
     private bool _animationsSuspended;
     private bool _animationsThrottled;
     private int _lastPlaceholderHour = -1;
@@ -141,6 +142,8 @@ public partial class MainWindow : Window
         _popups.SetPartnerBarHandle(_hwnd);
         _popups.OpenInGeminiAppRequested += prompt => _ = TriggerGeminiAppAsync(prompt, startNewChat: _settings.DefaultNewChat);
         _popups.OpenSettingsRequested += OpenSettingsDialog;
+        _popups.FocusBarRequested += FocusSearchInput;
+        _popups.QuickAnswerStateChanged += OnQuickAnswerStateChanged;
         _popups.PreviewActionPromptRequested += OnPreviewActionPromptSelected;
         _popups.PreviewUrlActionRequested += (url, isTranslate) => _ = HandleUrlPreviewActionAsync(url, isTranslate);
         _popups.MultilineSubmitRequested += OnMultilineSubmitRequested;
@@ -597,6 +600,7 @@ public partial class MainWindow : Window
         Resources["MenuSeparatorBrush"] = _theme.PopupDivider;
         PromptTextBox.Foreground = _theme.TextForeground;
         PlaceholderControl.ApplyTheme(_theme.PlaceholderForeground, _theme.CaretBrush);
+        FollowUpHintText.Foreground = _theme.PlaceholderForeground;
         TopHighlightRim.Background = _theme.TopHighlightBrush;
         MicIconPath.Fill = _theme.PlaceholderForeground;
         SendArrowPath.Fill = _theme.CaretBrush;
@@ -629,11 +633,20 @@ public partial class MainWindow : Window
     private void UpdateAuroraState() =>
         _effectsController?.UpdateAuroraState(_settings.EnableAuroraBorder, _animationsSuspended, _animationsThrottled, _isFocused, _isSending);
 
+    private void OnQuickAnswerStateChanged(bool hasActiveConversation)
+    {
+        _hasActiveQuickConversation = hasActiveConversation;
+        UpdateInputUiState();
+    }
+
     private void UpdateInputUiState()
     {
         bool hasText = !string.IsNullOrEmpty(PromptTextBox.Text);
-        bool pausePlaceholder = hasText || _isFocused;
-        PlaceholderControl.SetPaused(pausePlaceholder, instant: hasText);
+        bool showFollowUpHint = _hasActiveQuickConversation && !hasText;
+        FollowUpHintText.Visibility = showFollowUpHint ? Visibility.Visible : Visibility.Collapsed;
+
+        bool pausePlaceholder = hasText || _isFocused || showFollowUpHint;
+        PlaceholderControl.SetPaused(pausePlaceholder, instant: hasText || showFollowUpHint);
 
         bool showSend = hasText;
         bool showMic = !hasText && _settings.EnableVoiceButton;
@@ -833,8 +846,8 @@ public partial class MainWindow : Window
         _popups?.HidePreview();
         _typingOverlay?.ClearWithLaunchWarp();
 
-        Keyboard.ClearFocus();
-        _isFocused = false;
+        // Keep keyboard focus firmly in the taskbar bar so follow-up prompts are typed right here!
+        _isFocused = true;
         UpdatePillVisualState();
         UpdateInputUiState();
 
@@ -849,6 +862,12 @@ public partial class MainWindow : Window
             _settings.OverlayGapPx,
             _currentBarRect.IsEmpty ? _lastBaseSnapshot?.BarRect : _currentBarRect,
             _settings.AnchorOverlayAboveBar);
+
+        if (!PromptTextBox.IsKeyboardFocusWithin)
+        {
+            PromptTextBox.Focus();
+            Keyboard.Focus(PromptTextBox);
+        }
     }
 
     private async Task TriggerGeminiAppAsync(string prompt, bool startNewChat)
@@ -1198,6 +1217,11 @@ public partial class MainWindow : Window
             SwitchProvider(target, animateLogo: true);
             e.Handled = true;
         }
+        else if (ctrlDown && shiftDown && !altDown && key == Key.C && _popups?.IsQuickAnswerVisible == true)
+        {
+            _popups.CopyLatestQuickAnswer();
+            e.Handled = true;
+        }
         else if (key == Key.Escape)
         {
             e.Handled = true;
@@ -1205,6 +1229,13 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(PromptTextBox.Text))
             {
                 _typingOverlay?.ClearWithSparkleDissolve();
+                UpdateInputUiState();
+                return;
+            }
+
+            if (_popups?.IsQuickAnswerVisible == true)
+            {
+                _popups.HideQuickAnswer();
             }
 
             Keyboard.ClearFocus();

@@ -29,7 +29,8 @@ public partial class QuickAnswerWindow : Window
     private readonly DispatcherTimer _streamRenderTimer;
     private readonly DispatcherTimer _elapsedTimer;
     private readonly Stopwatch _turnStopwatch = new();
-    private readonly Storyboard? _loadingStoryboard;
+    private readonly Storyboard? _progressStoryboard;
+    private readonly Storyboard? _pulseStoryboard;
 
     private BarThemePalette _theme = ThemeService.Resolve("GeminiGlass");
     private CancellationTokenSource? _streamCts;
@@ -48,7 +49,7 @@ public partial class QuickAnswerWindow : Window
     private DateTime _suppressOutsideDismissUntilUtc = DateTime.MinValue;
     private string? _conversationId;
     private string _currentPrompt = string.Empty;
-    private string _baseLoadingLabel = "Yanıt hazırlanıyor...";
+    private string _baseLoadingLabel = "Düşünüyor...";
     private AiProvider _currentProvider = AiProvider.Gemini;
     private string _currentModel = "gemini-4-hydrogen-low";
     private string _currentExePath = "agy";
@@ -57,11 +58,13 @@ public partial class QuickAnswerWindow : Window
     public IntPtr WindowHandle { get; private set; }
     public IntPtr PartnerBarHwnd { get; set; }
     public AiProvider CurrentProvider => _currentProvider;
-    public bool HasActiveConversation => Visibility == Visibility.Visible
+    public bool HasActiveConversation => Visibility == Visibility.Visible && !_isHiding
         && (!string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt));
 
     public event Action<string>? OpenInGeminiAppRequested;
     public event Action? OpenSettingsRequested;
+    public event Action? FocusBarRequested;
+    public event Action<bool>? ConversationStateChanged;
 
     public QuickAnswerWindow(AgyClientService agyService)
     {
@@ -70,7 +73,8 @@ public partial class QuickAnswerWindow : Window
         InitializeComponent();
         _agyService = agyService;
 
-        _loadingStoryboard = TryFindResource("LoadingDotsStoryboard") as Storyboard;
+        _progressStoryboard = TryFindResource("ProgressGlideStoryboard") as Storyboard;
+        _pulseStoryboard = TryFindResource("PulseDotStoryboard") as Storyboard;
 
         _copyResetTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -79,7 +83,7 @@ public partial class QuickAnswerWindow : Window
         _copyResetTimer.Tick += (_, _) =>
         {
             _copyResetTimer.Stop();
-            CopyButton.Content = "Kopyala";
+            ResetCopyVisual();
         };
 
         // Batch streaming Markdown rebuilds at ~30 FPS to avoid O(N^2) layout churn per token.
@@ -105,18 +109,18 @@ public partial class QuickAnswerWindow : Window
         };
         _elapsedTimer.Tick += (_, _) =>
         {
-            if (!_turnStopwatch.IsRunning || LoadingPanel.Visibility != Visibility.Visible)
+            if (!_turnStopwatch.IsRunning || _streamCts is null)
             {
                 _elapsedTimer.Stop();
                 return;
             }
 
             double elapsedSec = _turnStopwatch.Elapsed.TotalSeconds;
-            if (elapsedSec >= 0.8)
+            if (elapsedSec >= 0.4)
             {
-                LoadingStatusText.Text = string.Create(
+                ResponseMetaText.Text = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{_baseLoadingLabel} ({elapsedSec:0.0} sn)");
+                    $"Yanıtlanıyor · {elapsedSec:0.0} sn");
             }
         };
 
@@ -149,39 +153,48 @@ public partial class QuickAnswerWindow : Window
         _theme = palette;
         Resources["CardSurfaceBrush"] = palette.PopupSurface;
         Resources["CardBorderBrush"] = palette.PopupBorder;
-        Resources["DividerBrush"] = palette.PopupDivider;
-        Resources["PromptChipBrush"] = palette.PopupChipBackground;
-        Resources["PromptChipBorderBrush"] = palette.PopupChipBorder;
         Resources["PrimaryTextBrush"] = palette.TextForeground;
         Resources["SecondaryTextBrush"] = palette.PopupSecondaryText;
         Resources["MutedTextBrush"] = palette.PopupMutedText;
-        Resources["AccentBrush"] = palette.PopupAccentBrush;
 
         if (palette.IsDark)
         {
-            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x33, 0xFF, 0x5C, 0x5C);
-            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x66, 0xFF, 0x6B, 0x6B);
-            Resources["ErrorTextForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xB8, 0xB8);
-            Resources["StopButtonBackground"] = CreateFrozenBrush(0x2B, 0xFF, 0x6B, 0x6B);
-            Resources["StopButtonBorder"] = CreateFrozenBrush(0x5C, 0xFF, 0x6B, 0x6B);
-            Resources["StopButtonForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xC9, 0xC9);
+            Resources["TopHighlightBrush"] = CreateFrozenBrush(0x18, 0xFF, 0xFF, 0xFF);
+            Resources["SubtleHairlineBrush"] = CreateFrozenBrush(0x12, 0xFF, 0xFF, 0xFF);
+            Resources["SubtleHoverBrush"] = CreateFrozenBrush(0x18, 0xFF, 0xFF, 0xFF);
+            Resources["SubtlePressedBrush"] = CreateFrozenBrush(0x26, 0xFF, 0xFF, 0xFF);
+            Resources["FooterSurfaceBrush"] = CreateFrozenBrush(0x0B, 0xFF, 0xFF, 0xFF);
+            Resources["ScrollThumbBrush"] = CreateFrozenBrush(0x3C, 0x90, 0x9B, 0xB0);
+            Resources["ScrollThumbHoverBrush"] = CreateFrozenBrush(0x70, 0x90, 0x9B, 0xB0);
+            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x24, 0xFF, 0x5C, 0x5C);
+            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x52, 0xFF, 0x6B, 0x6B);
+            Resources["ErrorTextForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xC2, 0xC2);
+            Resources["StopButtonBackground"] = CreateFrozenBrush(0x22, 0xFF, 0x5C, 0x5C);
+            Resources["StopButtonHoverBackground"] = CreateFrozenBrush(0x3A, 0xFF, 0x5C, 0x5C);
+            Resources["StopButtonForeground"] = CreateFrozenBrush(0xFF, 0xFF, 0xB8, 0xB8);
         }
         else
         {
-            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x1E, 0xDC, 0x26, 0x26);
-            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x58, 0xDC, 0x26, 0x26);
+            Resources["TopHighlightBrush"] = CreateFrozenBrush(0x90, 0xFF, 0xFF, 0xFF);
+            Resources["SubtleHairlineBrush"] = CreateFrozenBrush(0x14, 0x0F, 0x17, 0x2A);
+            Resources["SubtleHoverBrush"] = CreateFrozenBrush(0x0E, 0x0F, 0x17, 0x2A);
+            Resources["SubtlePressedBrush"] = CreateFrozenBrush(0x18, 0x0F, 0x17, 0x2A);
+            Resources["FooterSurfaceBrush"] = CreateFrozenBrush(0x07, 0x0F, 0x17, 0x2A);
+            Resources["ScrollThumbBrush"] = CreateFrozenBrush(0x36, 0x47, 0x55, 0x69);
+            Resources["ScrollThumbHoverBrush"] = CreateFrozenBrush(0x64, 0x47, 0x55, 0x69);
+            Resources["ErrorBannerBackground"] = CreateFrozenBrush(0x18, 0xDC, 0x26, 0x26);
+            Resources["ErrorBannerBorder"] = CreateFrozenBrush(0x4A, 0xDC, 0x26, 0x26);
             Resources["ErrorTextForeground"] = CreateFrozenBrush(0xFF, 0x99, 0x1B, 0x1B);
-            Resources["StopButtonBackground"] = CreateFrozenBrush(0x1C, 0xDC, 0x26, 0x26);
-            Resources["StopButtonBorder"] = CreateFrozenBrush(0x55, 0xDC, 0x26, 0x26);
+            Resources["StopButtonBackground"] = CreateFrozenBrush(0x18, 0xDC, 0x26, 0x26);
+            Resources["StopButtonHoverBackground"] = CreateFrozenBrush(0x2C, 0xDC, 0x26, 0x26);
             Resources["StopButtonForeground"] = CreateFrozenBrush(0xFF, 0x99, 0x1B, 0x1B);
         }
 
         UpdateProviderLogo();
         ApplyProviderAccent();
-        UpdateFollowUpBorderAccent();
         UpdatePinVisual();
 
-        if (_completedTurns.Count > 0 || _responseBuilder.Length > 0)
+        if (_completedTurns.Count > 0 || _responseBuilder.Length > 0 || !string.IsNullOrWhiteSpace(_currentPrompt))
         {
             RenderConversationDocument(autoScrollIfNearBottom: false);
         }
@@ -260,7 +273,6 @@ public partial class QuickAnswerWindow : Window
         OpenInGeminiButton.Visibility = _currentProvider == AiProvider.Gemini ? Visibility.Visible : Visibility.Collapsed;
         UpdateProviderLogo();
         ApplyProviderAccent();
-        UpdateFollowUpBorderAccent();
         ResetCopyFeedback();
 
         bool wasHidden = Visibility != Visibility.Visible || _isHiding;
@@ -274,11 +286,10 @@ public partial class QuickAnswerWindow : Window
         if (wasHidden)
         {
             RootCard.Opacity = 0;
-            CardSlideTransform.Y = 18;
+            CardSlideTransform.Y = 12;
         }
         else
         {
-            // Keep the already-open card firmly visible when clearing previous animation clocks on Turn 2+.
             RootCard.Opacity = 1.0;
             CardSlideTransform.Y = 0.0;
         }
@@ -291,6 +302,7 @@ public partial class QuickAnswerWindow : Window
         {
             if (Visibility != Visibility.Visible)
             {
+                // ShowActivated="False" ensures keyboard focus stays in the taskbar input bar!
                 Show();
             }
 
@@ -310,9 +322,7 @@ public partial class QuickAnswerWindow : Window
             ApplyAnchorPosition(_lastSnapshot, _lastGapPx, _lastBarOverride, _anchorAboveBar);
         }
 
-        Activate();
-        FollowUpTextBox.Focus();
-        System.Windows.Input.Keyboard.Focus(FollowUpTextBox);
+        ConversationStateChanged?.Invoke(true);
         _ = SendToAgyAsync(_currentPrompt);
     }
 
@@ -324,7 +334,7 @@ public partial class QuickAnswerWindow : Window
         _elapsedTimer.Stop();
         _turnStopwatch.Reset();
         _copyResetTimer.Stop();
-        CopyButton.Content = "Kopyala";
+        ResetCopyVisual();
         StopButton.Visibility = Visibility.Collapsed;
 
         _conversationId = null;
@@ -332,6 +342,7 @@ public partial class QuickAnswerWindow : Window
         _isPinned = false;
         _wasManuallyDragged = false;
         UpdatePinVisual();
+        ConversationStateChanged?.Invoke(false);
 
         if (Visibility != Visibility.Visible)
         {
@@ -344,10 +355,10 @@ public partial class QuickAnswerWindow : Window
         long hideVisGen = Interlocked.Increment(ref _visibilityGeneration);
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var dur = TimeSpan.FromMilliseconds(165);
+        var dur = TimeSpan.FromMilliseconds(140);
 
         var fadeOut = new DoubleAnimation(RootCard.Opacity, 0.0, dur) { EasingFunction = ease };
-        var slideDown = new DoubleAnimation(CardSlideTransform.Y, 16.0, dur) { EasingFunction = ease };
+        var slideDown = new DoubleAnimation(CardSlideTransform.Y, 10.0, dur) { EasingFunction = ease };
 
         fadeOut.Completed += (_, _) =>
         {
@@ -366,32 +377,25 @@ public partial class QuickAnswerWindow : Window
         _currentPrompt = string.Empty;
         _responseBuilder.Clear();
         _completedTurns.Clear();
-        PromptChipText.Text = string.Empty;
-        FollowUpTextBox.Clear();
-        FollowUpPlaceholderText.Visibility = Visibility.Visible;
-        FollowUpSendButton.IsEnabled = false;
         ResponseViewer.Document = null;
         ResponseMetaText.Text = string.Empty;
-        ResponseMetaText.Visibility = Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
         RootCard.BeginAnimation(OpacityProperty, null);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         RootCard.Opacity = 0;
-        CardSlideTransform.Y = 18;
+        CardSlideTransform.Y = 12;
         UpdateLayout();
     }
 
     /// <summary>
     /// Process- and cursor-aware outside-click guard.
-    /// Prevents accidental dismissal when clicking inside the chat window, dragging scrollbars,
-    /// opening right-click menus, or switching focus between the chat popup and the taskbar bar.
+    /// Keeps the flyout firmly open while focused on either the flyout OR the taskbar bar,
+    /// while streaming, when pinned, or when clicking any menu/window owned by our process.
     /// </summary>
     public void CheckDismissIfOutsideFocus()
     {
-        // Never auto-dismiss while streaming, pinned, or while user has typed a follow-up draft.
         if (Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null) return;
-        if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text)) return;
         if (DateTime.UtcNow < _suppressOutsideDismissUntilUtc) return;
 
         long checkGen = Interlocked.Increment(ref _dismissCheckGeneration);
@@ -402,17 +406,12 @@ public partial class QuickAnswerWindow : Window
     {
         try
         {
-            await Task.Delay(100);
+            await Task.Delay(110);
             if (checkGen != _dismissCheckGeneration) return;
 
             Task innerTask = await Dispatcher.InvokeAsync(async () =>
             {
                 if (checkGen != _dismissCheckGeneration || Visibility != Visibility.Visible || _isHiding || _isPinned || _streamCts is not null)
-                {
-                    return;
-                }
-
-                if (!string.IsNullOrWhiteSpace(FollowUpTextBox.Text))
                 {
                     return;
                 }
@@ -427,7 +426,7 @@ public partial class QuickAnswerWindow : Window
                     WindowHandle = new WindowInteropHelper(this).Handle;
                 }
 
-                // Never close if the pointer is currently over the chat card or the taskbar pill.
+                // Never close if the pointer is over either the chat flyout or the taskbar bar.
                 if (NativeMethods.IsCursorInsideWindow(WindowHandle, marginPx: 14) ||
                     NativeMethods.IsCursorInsideWindow(PartnerBarHwnd, marginPx: 14))
                 {
@@ -464,14 +463,14 @@ public partial class QuickAnswerWindow : Window
                     return;
                 }
 
-                // Keep open if focus moved to any window owned by our process (context menus, tooltips, settings).
+                // Keep open if focus moved to any window owned by our process (taskbar bar, context menu, settings).
                 _ = NativeMethods.GetWindowThreadProcessId(fg, out uint fgPid);
                 if (fgPid == (uint)Environment.ProcessId)
                 {
                     return;
                 }
 
-                // Clicking the taskbar right beside the search pill must never accidentally kill the chat.
+                // Clicking the taskbar beside the search pill must not abruptly close the chat.
                 string fgClass = NativeMethods.GetWindowClassName(fg);
                 if (fgClass is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
                 {
@@ -500,26 +499,16 @@ public partial class QuickAnswerWindow : Window
         _renderDirty = false;
         _streamRenderTimer.Stop();
 
-        if (_completedTurns.Count == 0)
-        {
-            PromptChipText.Text = prompt;
-            PromptChipBorder.Visibility = Visibility.Visible;
-            ResponseViewer.Document = null;
-        }
-        else
-        {
-            PromptChipBorder.Visibility = Visibility.Collapsed;
-            RenderConversationDocument(autoScrollIfNearBottom: false);
-        }
-
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
 
+        RenderConversationDocument(autoScrollIfNearBottom: false);
+
         CopyButton.IsEnabled = _completedTurns.Count > 0;
         StopButton.Visibility = Visibility.Visible;
-        ResponseMetaText.Visibility = Visibility.Collapsed;
-        _baseLoadingLabel = "Yanıt hazırlanıyor...";
+        _baseLoadingLabel = "Düşünüyor...";
         LoadingStatusText.Text = _baseLoadingLabel;
+        ResponseMetaText.Text = "Yanıtlanıyor...";
         _turnStopwatch.Restart();
         _elapsedTimer.Start();
         StartLoadingIndicator();
@@ -531,7 +520,6 @@ public partial class QuickAnswerWindow : Window
     {
         long generation = Interlocked.Increment(ref _requestGeneration);
         var cts = new CancellationTokenSource();
-        // Capture value-type token so trailing Dispatcher.BeginInvoke callbacks never touch disposed cts.
         CancellationToken token = cts.Token;
         _streamCts = cts;
 
@@ -561,7 +549,7 @@ public partial class QuickAnswerWindow : Window
                         if (!receivedFirstDelta)
                         {
                             receivedFirstDelta = true;
-                            StopLoadingIndicator();
+                            LoadingPanel.Visibility = Visibility.Collapsed;
                             CopyButton.IsEnabled = true;
                         }
 
@@ -620,6 +608,7 @@ public partial class QuickAnswerWindow : Window
                     RenderConversationDocument(autoScrollIfNearBottom: true);
                 }
 
+                ResponseMetaText.Text = "Hata oluştu";
                 ShowError(result.ErrorMessage);
                 return;
             }
@@ -630,7 +619,7 @@ public partial class QuickAnswerWindow : Window
             }
 
             RenderConversationDocument(autoScrollIfNearBottom: true);
-            UpdateResponseMetaBadge();
+            UpdateResponseMetaText();
             CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;
         }
         catch (OperationCanceledException)
@@ -646,6 +635,7 @@ public partial class QuickAnswerWindow : Window
                 _streamRenderTimer.Stop();
                 _elapsedTimer.Stop();
                 _turnStopwatch.Stop();
+                ResponseMetaText.Text = "Hata oluştu";
                 ShowError($"Yanıt alınırken hata oluştu: {ex.Message}");
             }
         }
@@ -671,11 +661,12 @@ public partial class QuickAnswerWindow : Window
             turns.Add(new ConversationTurn(_currentPrompt, _responseBuilder.ToString()));
         }
 
-        PromptChipBorder.Visibility = turns.Count <= 1 && !string.IsNullOrWhiteSpace(_currentPrompt)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
-        ResponseViewer.Document = MarkdownFlowDocumentBuilder.BuildConversationDocument(turns, _theme);
+        Color accent = AiProviderMetadata.AccentColor(_currentProvider, _theme.IsDark);
+        ResponseViewer.Document = MarkdownFlowDocumentBuilder.BuildConversationDocument(
+            turns,
+            _theme,
+            onCopyCode: null,
+            providerAccent: accent);
 
         if (shouldScroll)
         {
@@ -693,7 +684,7 @@ public partial class QuickAnswerWindow : Window
         double widthDip = ActualWidth > 1 ? ActualWidth : Width;
         double heightDip = ActualHeight > 1
             ? ActualHeight
-            : Math.Clamp(DesiredSize.Height > 1 ? DesiredSize.Height : 220, 120, MaxHeight);
+            : Math.Clamp(DesiredSize.Height > 1 ? DesiredSize.Height : 200, 120, MaxHeight);
 
         if (snapshot is null)
         {
@@ -711,7 +702,7 @@ public partial class QuickAnswerWindow : Window
         int overlayWidthPx = (int)Math.Round(widthDip * dpiScale);
         int overlayHeightPx = (int)Math.Round(heightDip * dpiScale);
 
-        // Keep horizontal position rock-steady above the base taskbar slot so typing/expanding never slides the chat card.
+        // Anchor firmly to the base taskbar slot left edge so typing/expanding never slides the flyout.
         PixelRect baseBar = snapshot.BarRect;
         int effectiveTopPx = liveBarRect is { IsEmpty: false }
             ? Math.Min(snapshot.TaskbarRect.Top, liveBarRect.Value.Top)
@@ -749,18 +740,18 @@ public partial class QuickAnswerWindow : Window
         RootCard.BeginAnimation(OpacityProperty, null);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
 
-        // Set base local values to the final visible state so stripping animation clocks later never snaps Opacity back to 0.
+        // Set base local values to final visible state so stripping animation clocks never snaps Opacity back to 0.
         RootCard.Opacity = 1.0;
         CardSlideTransform.Y = 0.0;
 
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(185))
+        var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(145))
         {
             EasingFunction = easing
         };
 
-        var slideUp = new DoubleAnimation(18.0, 0.0, TimeSpan.FromMilliseconds(210))
+        var slideUp = new DoubleAnimation(12.0, 0.0, TimeSpan.FromMilliseconds(165))
         {
             EasingFunction = easing
         };
@@ -771,7 +762,6 @@ public partial class QuickAnswerWindow : Window
 
     private void OnResponseViewerPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
     {
-        // Forward wheel scrolling from FlowDocumentScrollViewer to the outer ResponseScrollViewer.
         if (!e.Handled)
         {
             double nextOffset = ResponseScrollViewer.VerticalOffset - (e.Delta * 0.6);
@@ -782,20 +772,24 @@ public partial class QuickAnswerWindow : Window
 
     private void StartLoadingIndicator()
     {
+        ProgressTrack.Visibility = Visibility.Visible;
         LoadingPanel.Visibility = Visibility.Visible;
-        if (!_isLoadingAnimationRunning && _loadingStoryboard is not null)
+        if (!_isLoadingAnimationRunning)
         {
-            _loadingStoryboard.Begin(this, isControllable: true);
+            _progressStoryboard?.Begin(this, isControllable: true);
+            _pulseStoryboard?.Begin(this, isControllable: true);
             _isLoadingAnimationRunning = true;
         }
     }
 
     private void StopLoadingIndicator()
     {
+        ProgressTrack.Visibility = Visibility.Collapsed;
         LoadingPanel.Visibility = Visibility.Collapsed;
-        if (_isLoadingAnimationRunning && _loadingStoryboard is not null)
+        if (_isLoadingAnimationRunning)
         {
-            _loadingStoryboard.Stop(this);
+            _progressStoryboard?.Stop(this);
+            _pulseStoryboard?.Stop(this);
             _isLoadingAnimationRunning = false;
         }
     }
@@ -839,7 +833,13 @@ public partial class QuickAnswerWindow : Window
     private void ResetCopyFeedback()
     {
         _copyResetTimer.Stop();
-        CopyButton.Content = "Kopyala";
+        ResetCopyVisual();
+    }
+
+    private void ResetCopyVisual()
+    {
+        CopyIconText.Text = "\uE8C8";
+        CopyLabelText.Text = "Kopyala";
     }
 
     private void UpdateProviderLogo()
@@ -868,43 +868,22 @@ public partial class QuickAnswerWindow : Window
     {
         Color accent = AiProviderMetadata.AccentColor(_currentProvider, _theme.IsDark);
         Resources["AccentBrush"] = CreateFrozenBrush(0xFF, accent.R, accent.G, accent.B);
-        ModelBadgeBorder.Background = CreateFrozenBrush((byte)(_theme.IsDark ? 0x26 : 0x1A), accent.R, accent.G, accent.B);
-        ModelBadgeBorder.BorderBrush = CreateFrozenBrush((byte)(_theme.IsDark ? 0x48 : 0x44), accent.R, accent.G, accent.B);
-        FollowUpTextBox.SelectionBrush = CreateFrozenBrush(0x66, accent.R, accent.G, accent.B);
+        Resources["AccentTrackBrush"] = CreateFrozenBrush((byte)(_theme.IsDark ? 0x26 : 0x1E), accent.R, accent.G, accent.B);
     }
 
-    private void UpdateFollowUpBorderAccent()
-    {
-        if (FollowUpTextBox.IsKeyboardFocusWithin)
-        {
-            Color accent = AiProviderMetadata.AccentColor(_currentProvider, _theme.IsDark);
-            FollowUpInputBorder.BorderBrush = CreateFrozenBrush((byte)(_theme.IsDark ? 0x99 : 0xA8), accent.R, accent.G, accent.B);
-        }
-        else
-        {
-            FollowUpInputBorder.BorderBrush = _theme.PopupChipBorder;
-        }
-    }
-
-    private void UpdateResponseMetaBadge()
+    private void UpdateResponseMetaText()
     {
         double elapsedSec = _turnStopwatch.Elapsed.TotalSeconds;
         int totalTurns = _completedTurns.Count + (_responseBuilder.Length > 0 ? 1 : 0);
         if (totalTurns <= 0 && elapsedSec <= 0)
         {
-            ResponseMetaText.Visibility = Visibility.Collapsed;
+            ResponseMetaText.Text = string.Empty;
             return;
         }
 
         ResponseMetaText.Text = totalTurns > 1
-            ? string.Create(CultureInfo.InvariantCulture, $"{totalTurns} tur • {elapsedSec:0.0} sn")
+            ? string.Create(CultureInfo.InvariantCulture, $"{totalTurns} tur · {elapsedSec:0.0} sn")
             : string.Create(CultureInfo.InvariantCulture, $"{elapsedSec:0.0} sn");
-        ResponseMetaText.Visibility = Visibility.Visible;
-    }
-
-    private void OnFollowUpFocusChanged(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
-    {
-        UpdateFollowUpBorderAccent();
     }
 
     private void OnHeaderMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -915,7 +894,6 @@ public partial class QuickAnswerWindow : Window
             return;
         }
 
-        // Ignore clicks on header buttons so button actions are never hijacked by DragMove.
         for (DependencyObject? current = e.OriginalSource as DependencyObject;
              current is not null;
              current = VisualTreeHelper.GetParent(current))
@@ -950,8 +928,10 @@ public partial class QuickAnswerWindow : Window
 
     private void UpdatePinVisual()
     {
-        PinButton.Opacity = _isPinned ? 1.0 : 0.62;
-        PinButton.Background = _isPinned ? _theme.PopupButtonHoverBackground : Brushes.Transparent;
+        PinButton.Content = _isPinned ? "\uE840" : "\uE718";
+        PinButton.Foreground = _isPinned
+            ? (Brush)Resources["AccentBrush"]
+            : (Brush)Resources["SecondaryTextBrush"];
         PinButton.ToolTip = _isPinned
             ? "Sabitlendi (kaldırmak için tıkla)"
             : "Pencereyi sabitle (dışarı tıklayınca kapanmasın)";
@@ -970,9 +950,10 @@ public partial class QuickAnswerWindow : Window
         AiProvider provider = _currentProvider;
         string exePath = _currentExePath;
 
-        // Release any active print stream lock before handing the session over to the interactive terminal.
         CancelActiveStream();
         StopLoadingIndicator();
+        _elapsedTimer.Stop();
+        _turnStopwatch.Stop();
         StopButton.Visibility = Visibility.Collapsed;
 
         TerminalLaunchResult result = _terminalLauncher.LaunchConversationInTerminal(
@@ -1021,14 +1002,12 @@ public partial class QuickAnswerWindow : Window
 
     private void OnNewChatClick(object sender, RoutedEventArgs e)
     {
-        // Reset conversation cleanly in-place without abruptly closing the window.
         CancelActiveStream();
         StopLoadingIndicator();
         _streamRenderTimer.Stop();
         _elapsedTimer.Stop();
         _turnStopwatch.Reset();
         StopButton.Visibility = Visibility.Collapsed;
-        ResponseMetaText.Visibility = Visibility.Collapsed;
         ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Text = string.Empty;
 
@@ -1036,71 +1015,13 @@ public partial class QuickAnswerWindow : Window
         _currentPrompt = string.Empty;
         _responseBuilder.Clear();
         _completedTurns.Clear();
-        PromptChipText.Text = "Yeni sohbet hazır — aşağıdan veya görev çubuğundan yazın";
-        PromptChipBorder.Visibility = Visibility.Visible;
         ResponseViewer.Document = null;
+        ResponseMetaText.Text = "Yeni sohbet — görev çubuğundan yazın";
         CopyButton.IsEnabled = false;
-        FollowUpTextBox.Clear();
-        FollowUpTextBox.Focus();
-        System.Windows.Input.Keyboard.Focus(FollowUpTextBox);
         _suppressOutsideDismissUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
-    }
 
-    private void OnFollowUpTextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
-    {
-        bool hasText = !string.IsNullOrWhiteSpace(FollowUpTextBox.Text);
-        FollowUpPlaceholderText.Visibility = string.IsNullOrEmpty(FollowUpTextBox.Text)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        FollowUpSendButton.IsEnabled = hasText;
-    }
-
-    private void OnFollowUpPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
-        if (key == System.Windows.Input.Key.Enter)
-        {
-            bool shiftDown = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) == System.Windows.Input.ModifierKeys.Shift;
-            if (shiftDown)
-            {
-                int insertPos = FollowUpTextBox.SelectionStart;
-                FollowUpTextBox.SelectedText = Environment.NewLine;
-                FollowUpTextBox.SelectionLength = 0;
-                FollowUpTextBox.CaretIndex = insertPos + Environment.NewLine.Length;
-                e.Handled = true;
-                return;
-            }
-
-            e.Handled = true;
-            SubmitFollowUpInput();
-        }
-    }
-
-    private void OnFollowUpSendClick(object sender, RoutedEventArgs e)
-    {
-        SubmitFollowUpInput();
-    }
-
-    private void SubmitFollowUpInput()
-    {
-        string text = FollowUpTextBox.Text.Trim();
-        if (string.IsNullOrEmpty(text))
-        {
-            return;
-        }
-
-        FollowUpTextBox.Clear();
-        bool keepConversation = !string.IsNullOrWhiteSpace(_conversationId) || _completedTurns.Count > 0 || !string.IsNullOrWhiteSpace(_currentPrompt);
-        RunPromptInternal(
-            _currentProvider,
-            text,
-            _currentModel,
-            _currentExePath,
-            _lastSnapshot,
-            _lastGapPx,
-            _lastBarOverride,
-            _anchorAboveBar,
-            keepConversation: keepConversation);
+        ConversationStateChanged?.Invoke(false);
+        FocusBarRequested?.Invoke();
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
@@ -1122,7 +1043,13 @@ public partial class QuickAnswerWindow : Window
             RenderConversationDocument(autoScrollIfNearBottom: false);
         }
 
+        ResponseMetaText.Text = "Durduruldu";
         CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;
+    }
+
+    public void CopyLatestResponse()
+    {
+        OnCopyClick(this, new RoutedEventArgs());
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e)
@@ -1139,7 +1066,8 @@ public partial class QuickAnswerWindow : Window
         try
         {
             Clipboard.SetText(text);
-            CopyButton.Content = "Kopyalandı ✓";
+            CopyIconText.Text = "\uE73E";
+            CopyLabelText.Text = "Kopyalandı";
             _copyResetTimer.Stop();
             _copyResetTimer.Start();
         }
@@ -1165,14 +1093,6 @@ public partial class QuickAnswerWindow : Window
         if (key == System.Windows.Input.Key.Escape)
         {
             e.Handled = true;
-
-            // First Esc clears any typed follow-up draft; if pinned while streaming, stops stream instead of wiping pinned history.
-            if (!string.IsNullOrEmpty(FollowUpTextBox.Text))
-            {
-                FollowUpTextBox.Clear();
-                return;
-            }
-
             if (_isPinned && _streamCts is not null)
             {
                 OnStopClick(sender, e);

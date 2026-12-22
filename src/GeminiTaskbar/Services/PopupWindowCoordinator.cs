@@ -24,6 +24,8 @@ internal sealed class PopupWindowCoordinator
 
     public event Action<string>? OpenInGeminiAppRequested;
     public event Action? OpenSettingsRequested;
+    public event Action? FocusBarRequested;
+    public event Action<bool>? QuickAnswerStateChanged;
     public event Action<string>? PreviewActionPromptRequested;
     public event Action<string, bool>? PreviewUrlActionRequested;
     public event Action<string, bool, bool>? MultilineSubmitRequested;
@@ -131,6 +133,10 @@ internal sealed class PopupWindowCoordinator
 
     public void CheckQuickAnswerOutsideFocus() => _quickAnswer?.CheckDismissIfOutsideFocus();
 
+    public void HideQuickAnswer() => _quickAnswer?.HideAndCancel();
+
+    public void CopyLatestQuickAnswer() => _quickAnswer?.CopyLatestResponse();
+
     public void HideAllPopups()
     {
         _lastPreviewResult = null;
@@ -169,6 +175,10 @@ internal sealed class PopupWindowCoordinator
             });
         _quickAnswer.OpenSettingsRequested += () =>
             _dispatcher.BeginInvoke(() => OpenSettingsRequested?.Invoke());
+        _quickAnswer.FocusBarRequested += () =>
+            _dispatcher.BeginInvoke(() => FocusBarRequested?.Invoke());
+        _quickAnswer.ConversationStateChanged += active =>
+            _dispatcher.BeginInvoke(() => QuickAnswerStateChanged?.Invoke(active));
 
         return _quickAnswer;
     }

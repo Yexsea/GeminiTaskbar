@@ -205,7 +205,8 @@ public static partial class MarkdownFlowDocumentBuilder
     public static FlowDocument BuildConversationDocument(
         IReadOnlyList<ConversationTurn> turns,
         BarThemePalette palette,
-        Action<string>? onCopyCode = null)
+        Action<string>? onCopyCode = null,
+        Color? providerAccent = null)
     {
         var doc = new FlowDocument
         {
@@ -216,42 +217,51 @@ public static partial class MarkdownFlowDocumentBuilder
             TextAlignment = TextAlignment.Left
         };
 
+        Brush userBubbleBg = palette.PopupChipBackground;
+        Brush userBubbleBorder = palette.PopupChipBorder;
+        if (providerAccent is Color accent)
+        {
+            var bg = new SolidColorBrush(Color.FromArgb((byte)(palette.IsDark ? 0x26 : 0x16), accent.R, accent.G, accent.B));
+            bg.Freeze();
+            var border = new SolidColorBrush(Color.FromArgb((byte)(palette.IsDark ? 0x42 : 0x34), accent.R, accent.G, accent.B));
+            border.Freeze();
+            userBubbleBg = bg;
+            userBubbleBorder = border;
+        }
+
         for (int t = 0; t < turns.Count; t++)
         {
             ConversationTurn turn = turns[t];
 
-            // Show subtle turn divider + prompt chip for every turn in multi-turn history.
-            if (turns.Count > 1 && !string.IsNullOrWhiteSpace(turn.UserPrompt))
+            if (!string.IsNullOrWhiteSpace(turn.UserPrompt))
             {
-                if (t > 0)
+                var bubbleBorder = new Border
                 {
-                    var turnRule = new Border
-                    {
-                        Height = 1,
-                        Background = palette.PopupDivider,
-                        Margin = new Thickness(0, 8, 0, 8)
-                    };
-                    doc.Blocks.Add(new BlockUIContainer(turnRule) { Margin = new Thickness(0) });
-                }
-
-                var chipBorder = new Border
-                {
-                    Background = palette.PopupChipBackground,
-                    BorderBrush = palette.PopupChipBorder,
+                    Background = userBubbleBg,
+                    BorderBrush = userBubbleBorder,
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(9),
-                    Padding = new Thickness(9, 5, 9, 5),
-                    Margin = new Thickness(0, 0, 0, 6),
+                    CornerRadius = new CornerRadius(14, 14, 4, 14),
+                    Padding = new Thickness(12, 7, 12, 7),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    MaxWidth = 316,
+                    Margin = new Thickness(40, t == 0 ? 2 : 14, 0, 8),
                     Child = new TextBlock
                     {
                         Text = turn.UserPrompt,
                         Foreground = palette.TextForeground,
                         FontFamily = BodyFont,
-                        FontSize = 12.2,
+                        FontSize = 13.0,
+                        LineHeight = 19,
                         TextWrapping = TextWrapping.Wrap
                     }
                 };
-                doc.Blocks.Add(new BlockUIContainer(chipBorder) { Margin = new Thickness(0) });
+
+                var rowContainer = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                rowContainer.Children.Add(bubbleBorder);
+                doc.Blocks.Add(new BlockUIContainer(rowContainer) { Margin = new Thickness(0) });
             }
 
             AppendMarkdownBlocks(doc, turn.AssistantMarkdown, palette, onCopyCode);
