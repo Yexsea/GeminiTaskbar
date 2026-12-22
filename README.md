@@ -22,7 +22,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
   - **Matematik:** Güvenli ifade ayrıştırıcı (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) ve yüzde ifadeleri (`15% of 800`, `800'ün %15'i`).
   - **Birim dönüştürme:** Uzunluk, kütle, sıcaklık, veri boyutu (1024 tabanlı) ve zaman birimleri (`100 km to mi`, `100 km->mi`).
   - **URL algılama:** Bağlantılar (`localhost` dahil) için uygulama içi güvenli içerik çekimi ile tüm sağlayıcılarda hızlı özetleme veya Türkçeye çevirme.
-- **Çok satırlı giriş, sesli giriş & genel kısayol:** Çok satırlı giriş penceresi (`MultilineInputWindow`), sağlayıcıdan bağımsız **`Win + H` Windows Sesle Yazma** mikrofon butonu ve her yerden çubuğa odaklanan **`Ctrl + Shift + Space`** genel kısayolu.
+- **Çok satırlı giriş, sesli giriş & yapılandırılabilir genel kısayol:** Çok satırlı giriş penceresi (`MultilineInputWindow`), sağlayıcıdan bağımsız **`Win + H` Windows Sesle Yazma** mikrofon butonu ve Ayarlar'dan seçilebilen genel odak kısayolu (varsayılan **`Ctrl + Alt + Space`** — VS Code / Visual Studio / Excel ile çakışmaz).
 - **Tam Açık/Koyu tema uyumu (6 tema):** `GeminiGlass` (yarı saydam cam), `Auto` (Windows 11 koyu/açık otomatik), `OledBlack`, `NeonPurple`, `IceWhite` ve `SystemAccent` (Windows vurgu rengi) — ana çubuk, açılır pencereler ve **Ayarlar penceresi** dahil tüm yüzeylere canlı önizleme ile uygulanır.
 - **Görsel efektler:** Aurora kenarlık, manyetik logo, akıcı imleç (`SmoothCaret`), parıltı dağılma efekti (`SparkleDissolve`) ve özelleştirilebilir yazma/düşme hızları.
 - **Bağlama duyarlı dinamik placeholder'lar:** Günün saatine ve öndeki aktif uygulamaya (kodlama, tarayıcı, yazma, tablo, iletişim, medya) göre önerilen metinleri otomatik günceller.
@@ -33,7 +33,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 | Kısayol | İşlev |
 | :--- | :--- |
-| `Ctrl + Shift + Space` | Her yerden çubuğa odaklan |
+| `Ctrl + Alt + Space` *(değiştirilebilir)* | Her yerden çubuğa odaklan |
 | `↑` / `↓` | Önceki istem geçmişinde gezin |
 | `Tab` (boşken) / `Ctrl + 1·2·3` | Sağlayıcı değiştir (Gemini / Claude / ChatGPT) |
 | `Shift + Enter` | Çok satırlı editör / yeni satır |
@@ -42,35 +42,23 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Sistem Kaynak Kullanımı (Ölçüm Raporu)
 
-> **Ölçüm tarihi:** 21.12.2026 — **Ortam:** Windows 11 (x64), .NET 9.0 WPF (tek dosya publish, saf Win32 tepsi)
+> **Ölçüm ortamı:** Windows 11 (x64), .NET 9.0 WPF (saf Win32 tepsi, ConPTY + görünmez masaüstü CLI izolasyonu)
 
 #### Canlı Süreç Ölçümleri (Boşta / Görev Çubuğunda Beklerken)
+
 | Metrik | Değer |
 | :--- | :--- |
-| Working Set (RAM) | ~165.5 MB |
-| Private Memory | ~108.2 MB |
+| Working Set (RAM) | ~165 MB |
+| Private Memory | ~108 MB |
 | CPU Kullanımı (boşta ortalama) | ~0.04% |
-| Handle Sayısı | ~548 |
+| Handle Sayısı | ~550 |
 
-| Metrik                             | Değer    |
-| :--------------------------------- | :-------- |
-| Working Set (RAM)                  | ~241.7 MB |
-| Private Memory                     | ~150.1 MB |
-| CPU Kullanımı (2 sn ortalama)    | ~0.04%    |
-| Toplam İş Parçacığı (Thread) | 40        |
-| Handle Sayısı                    | 717       |
+#### Dağıtım Boyutları
 
-#### Disk Boyutları
-
-| Yol / Dosya                          | Boyut             |
-| :----------------------------------- | :---------------- |
-| `publish/GeminiTaskbar.exe`        | 595 KB (~0.58 MB) |
-| Hata ayıklama sembolleri (`.pdb`) | 100 KB (~0.10 MB) |
-| Toplam `publish` klasörü         | 0.68 MB           |
-| `src/GeminiTaskbar/bin`            | 1.67 MB           |
-| `src/GeminiTaskbar/obj`            | 2.76 MB           |
-| `tests/GeminiTaskbar.Tests/bin`    | 9.81 MB           |
-| `tests/GeminiTaskbar.Tests/obj`    | 0.30 MB           |
+| Paket Türü | Yaklaşık Boyut |
+| :--- | :--- |
+| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.4.0.exe`, .NET 9 gömülü) | ~55.5 MB |
+| Framework-dependent tek dosya publish (`.NET 9 Desktop Runtime` kurulu sistemlerde) | ~0.6 MB |
 
 **Performans notları:**
 
@@ -86,7 +74,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.3.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.4.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -98,10 +86,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.3.0
+.\installer\build-installer.ps1 -Version 1.4.0
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.3.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.4.0 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -156,7 +144,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
   - **Math:** Safe recursive-descent expression parser (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt()`, `pi`/`π`) plus percentage expressions (`15% of 800`, `800'ün %15'i`).
   - **Unit conversions:** Length, mass, temperature, binary data size (base-1024), and time units (`100 km to mi`, `100 km->mi`).
   - **URL detection:** Safely fetches readable page text in-app for quick summarize and translate actions across all providers (`localhost` supported).
-- **Multiline, voice input & global hotkey:** Multiline input dialog (`MultilineInputWindow`), provider-agnostic **`Win + H` Windows Voice Typing** microphone button, and **`Ctrl + Shift + Space`** global focus shortcut.
+- **Multiline, voice input & configurable global hotkey:** Multiline input dialog (`MultilineInputWindow`), provider-agnostic **`Win + H` Windows Voice Typing** microphone button, and a configurable global focus hotkey in Settings (defaults to **`Ctrl + Alt + Space`** to avoid VS Code / Visual Studio / Excel conflicts).
 - **Full Light/Dark theme parity (6 themes):** `GeminiGlass`, `Auto` (follows Windows 11 dark/light mode), `OledBlack`, `NeonPurple`, `IceWhite`, and `SystemAccent` applied with live preview across the bar, popups, and **Settings window**.
 - **Visual effects:** Aurora border, magnetic logo, smooth caret, sparkle dissolve, and configurable typing/drop timings.
 - **Context-aware dynamic placeholders:** Rotates suggestions based on the time of day and foreground app category (coding, browser, writing, spreadsheet, communication, media).
@@ -167,7 +155,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl + Shift + Space` | Focus the bar from anywhere |
+| `Ctrl + Alt + Space` *(configurable)* | Focus the bar from anywhere |
 | `↑` / `↓` | Browse previous prompt history |
 | `Tab` (when empty) / `Ctrl + 1·2·3` | Switch provider (Gemini / Claude / ChatGPT) |
 | `Shift + Enter` | Open multiline editor / insert newline |
@@ -176,35 +164,23 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### System Resource Usage (Benchmark Report)
 
-> **Measured on:** 2026-12-21 — **Environment:** Windows 11 (x64), .NET 9.0 WPF (single-file publish, pure Win32 tray)
+> **Environment:** Windows 11 (x64), .NET 9.0 WPF (pure Win32 tray, headless ConPTY + hidden desktop CLI isolation)
 
 #### Live Process Metrics (Idle on Taskbar)
+
 | Metric | Value |
 | :--- | :--- |
-| Working Set (RAM) | ~165.5 MB |
-| Private Memory | ~108.2 MB |
+| Working Set (RAM) | ~165 MB |
+| Private Memory | ~108 MB |
 | CPU Usage (idle average) | ~0.04% |
-| Handle Count | ~548 |
+| Handle Count | ~550 |
 
-| Metric                 | Value     |
-| :--------------------- | :-------- |
-| Working Set (RAM)      | ~241.7 MB |
-| Private Memory         | ~150.1 MB |
-| CPU Usage (2s average) | ~0.04%    |
-| Total Threads          | 40        |
-| Handle Count           | 717       |
+#### Distribution Footprint
 
-#### Disk Footprint
-
-| Path / File                       | Size              |
-| :-------------------------------- | :---------------- |
-| `publish/GeminiTaskbar.exe`     | 595 KB (~0.58 MB) |
-| Debug symbols (`.pdb`)          | 100 KB (~0.10 MB) |
-| Total `publish` folder          | 0.68 MB           |
-| `src/GeminiTaskbar/bin`         | 1.67 MB           |
-| `src/GeminiTaskbar/obj`         | 2.76 MB           |
-| `tests/GeminiTaskbar.Tests/bin` | 9.81 MB           |
-| `tests/GeminiTaskbar.Tests/obj` | 0.30 MB           |
+| Package Type | Approximate Size |
+| :--- | :--- |
+| Self-contained single-file installer (`GeminiTaskbar-Setup-1.4.0.exe`, includes .NET 9) | ~55.5 MB |
+| Framework-dependent single-file publish (requires installed .NET 9 Desktop Runtime) | ~0.6 MB |
 
 **Performance notes:**
 
@@ -220,7 +196,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.3.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.4.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -232,10 +208,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.3.0
+.\installer\build-installer.ps1 -Version 1.4.0
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.3.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.4.0 -FrameworkDependent
 ```
 
 ### Build, Run & Publish
