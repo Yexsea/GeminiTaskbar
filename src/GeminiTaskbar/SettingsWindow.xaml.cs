@@ -32,6 +32,14 @@ public partial class SettingsWindow : System.Windows.Window
         new("ChatGpt", "ChatGPT (codex)")
     ];
 
+    private static readonly ProviderOption[] AvailableProvidersWithYakishAi =
+    [
+        new("Gemini", "Gemini (agy)"),
+        new("Claude", "Claude (claude)"),
+        new("ChatGpt", "ChatGPT (codex)"),
+        new("YakishAi", "YakishAI (Yerel Komut)")
+    ];
+
     private static readonly string[] CommonClaudeModels =
     [
         "haiku",
@@ -353,6 +361,10 @@ public partial class SettingsWindow : System.Windows.Window
         EnableVoiceButtonCheckBox.IsChecked = settings.EnableVoiceButton;
         EnableQuickPreviewBubbleCheckBox.IsChecked = settings.EnableQuickPreviewBubble;
         EnableExperimentalMultilineCheckBox.IsChecked = settings.EnableExperimentalMultiline;
+        EnableExperimentalYakishAiCheckBox.IsChecked = settings.EnableExperimentalYakishAi;
+        YakishAiAutoSendWhatsAppCheckBox.IsChecked = settings.YakishAiAutoSendWhatsApp;
+        YakishAiAutoSendWhatsAppCheckBox.IsEnabled = settings.EnableExperimentalYakishAi;
+        RefreshAvailableProvidersCombo(settings.EnableExperimentalYakishAi, settings.ActiveProvider);
 
         var lines = settings.Placeholders ?? [];
         PlaceholdersTextBox.Text = string.Join(Environment.NewLine, lines);
@@ -562,6 +574,30 @@ public partial class SettingsWindow : System.Windows.Window
         ApplyWindowTheme(defaults.ThemeName);
     }
 
+    private void EnableExperimentalYakishAiCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        bool enabled = EnableExperimentalYakishAiCheckBox.IsChecked == true;
+        YakishAiAutoSendWhatsAppCheckBox.IsEnabled = enabled;
+        string? currentSelection = ActiveProviderComboBox.SelectedValue as string;
+        RefreshAvailableProvidersCombo(enabled, currentSelection);
+    }
+
+    private void RefreshAvailableProvidersCombo(bool includeYakishAi, string? desiredProvider)
+    {
+        ActiveProviderComboBox.ItemsSource = includeYakishAi ? AvailableProvidersWithYakishAi : AvailableProviders;
+        string target = desiredProvider ?? "Gemini";
+        if (!includeYakishAi && string.Equals(target, "YakishAi", StringComparison.OrdinalIgnoreCase))
+        {
+            target = "Gemini";
+        }
+
+        ActiveProviderComboBox.SelectedValue = target;
+        if (ActiveProviderComboBox.SelectedValue is null && ActiveProviderComboBox.Items.Count > 0)
+        {
+            ActiveProviderComboBox.SelectedIndex = 0;
+        }
+    }
+
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
         ClearValidationError();
@@ -623,6 +659,8 @@ public partial class SettingsWindow : System.Windows.Window
         updated.EnableVoiceButton = EnableVoiceButtonCheckBox.IsChecked == true;
         updated.EnableQuickPreviewBubble = EnableQuickPreviewBubbleCheckBox.IsChecked == true;
         updated.EnableExperimentalMultiline = EnableExperimentalMultilineCheckBox.IsChecked == true;
+        updated.EnableExperimentalYakishAi = EnableExperimentalYakishAiCheckBox.IsChecked == true;
+        updated.YakishAiAutoSendWhatsApp = YakishAiAutoSendWhatsAppCheckBox.IsChecked == true;
 
         updated.Placeholders = placeholders;
         updated.DisplayDurationMs = displayDurationMs;

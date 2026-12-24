@@ -173,6 +173,74 @@
                                 Click="TranslateButton_Click" />
                     </StackPanel>
                 </StackPanel>
+
+                <!-- Local Command (YakishAI) Preview / Status / Fallback View -->
+                <Grid x:Name="LocalCommandPanel"
+                      Margin="12,8,12,9"
+                      Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="LocalIconBadge"
+                            Grid.Column="0"
+                            Width="24"
+                            Height="24"
+                            CornerRadius="7"
+                            Background="#2438BDF8"
+                            Margin="0,0,9,0"
+                            VerticalAlignment="Center">
+                        <Path x:Name="LocalIconPath"
+                              Width="12"
+                              Height="12"
+                              Stretch="Uniform"
+                              Fill="#FF38BDF8"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="LocalTitleText"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontSize="13.2"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FFF5F7FC"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LocalSubtitleText"
+                                   Margin="0,1,0,0"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="10.6"
+                                   Foreground="#A6B4C0D6"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Button x:Name="AskGeminiFallbackButton"
+                            Grid.Column="2"
+                            Margin="10,0,0,0"
+                            Content="Gemini'ye sor"
+                            Style="{StaticResource PrimaryActionPillButtonStyle}"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            Click="AskGeminiFallbackButton_Click" />
+                </Grid>
+
+                <!-- Auto-Execute Countdown Progress Bar (2px bottom edge) -->
+                <Border x:Name="AutoTriggerProgressTrack"
+                        Height="2"
+                        VerticalAlignment="Bottom"
+                        HorizontalAlignment="Stretch"
+                        CornerRadius="0,0,10,10"
+                        ClipToBounds="True"
+                        Visibility="Collapsed">
+                    <Rectangle x:Name="AutoTriggerProgressBar"
+                               HorizontalAlignment="Left"
+                               Height="2"
+                               Width="0"
+                               Fill="#FF38BDF8" />
+                </Border>
             </Grid>
         </Border>
     </Grid>

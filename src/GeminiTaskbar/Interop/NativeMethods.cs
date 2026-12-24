@@ -25,7 +25,9 @@ internal static class NativeMethods
     public const uint SWP_ASYNCWINDOWPOS = 0x4000;
 
     public const int SW_SHOW = 5;
+    public const int SW_MINIMIZE = 6;
     public const int SW_RESTORE = 9;
+    public const int SW_MAXIMIZE = 3;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_SYSTEM_MENUSTART = 0x0004;
@@ -59,10 +61,14 @@ internal static class NativeMethods
     public const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
     public const ushort VK_RETURN = 0x0D;
+    public const ushort VK_TAB = 0x09;
     public const ushort VK_SHIFT = 0x10;
     public const ushort VK_CONTROL = 0x11;
     public const ushort VK_MENU = 0x12; // Alt
+    public const ushort VK_ESCAPE = 0x1B;
     public const ushort VK_SPACE = 0x20;
+    public const ushort VK_LEFT = 0x25;
+    public const ushort VK_RIGHT = 0x27;
     public const ushort VK_LWIN = 0x5B;
     public const ushort VK_RWIN = 0x5C;
     public const ushort VK_LCONTROL = 0xA2;
@@ -71,11 +77,27 @@ internal static class NativeMethods
     public const ushort VK_RMENU = 0xA5;
     public const ushort VK_LSHIFT = 0xA0;
     public const ushort VK_RSHIFT = 0xA1;
+    public const ushort VK_A = 0x41;
+    public const ushort VK_D = 0x44;
+    public const ushort VK_E = 0x45;
+    public const ushort VK_F = 0x46;
     public const ushort VK_G = 0x47;
     public const ushort VK_H = 0x48;
-    public const ushort VK_D = 0x44;
+    public const ushort VK_R = 0x52;
     public const ushort VK_V = 0x56;
-    public const ushort VK_A = 0x41;
+    public const ushort VK_DOWN = 0x28;
+    public const ushort VK_F4 = 0x73;
+    public const ushort VK_OEM_PERIOD = 0xBE;
+    public const ushort VK_VOLUME_MUTE = 0xAD;
+    public const ushort VK_VOLUME_DOWN = 0xAE;
+    public const ushort VK_VOLUME_UP = 0xAF;
+    public const ushort VK_MEDIA_NEXT_TRACK = 0xB0;
+    public const ushort VK_MEDIA_PREV_TRACK = 0xB1;
+    public const ushort VK_MEDIA_PLAY_PAUSE = 0xB3;
+
+    public const uint SHERB_NOCONFIRMATION = 0x00000001;
+    public const uint SHERB_NOPROGRESSUI = 0x00000002;
+    public const uint SHERB_NOSOUND = 0x00000004;
 
     public const uint ASFW_ANY = unchecked((uint)-1);
 
@@ -307,6 +329,46 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool LockWorkStation();
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint SHEmptyRecycleBinW(IntPtr hwnd, string? pszRootPath, uint dwFlags);
+
+    [DllImport("powrprof.dll", SetLastError = true)]
+    public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);

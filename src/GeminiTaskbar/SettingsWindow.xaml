@@ -672,6 +672,20 @@
                                   Style="{StaticResource DarkCheckBoxStyle}">
                             <TextBlock Text="Deneysel: Shift+Enter ile çok satırlı mini editör" TextWrapping="Wrap" />
                         </CheckBox>
+
+                        <CheckBox x:Name="EnableExperimentalYakishAiCheckBox"
+                                  Margin="0,4,0,0"
+                                  Checked="EnableExperimentalYakishAiCheckBox_Changed"
+                                  Unchecked="EnableExperimentalYakishAiCheckBox_Changed"
+                                  Style="{StaticResource DarkCheckBoxStyle}">
+                            <TextBlock Text="Deneysel: YakishAI yerel komut asistanını etkinleştir (0 MB, Ctrl+4 ile geçiş)" TextWrapping="Wrap" />
+                        </CheckBox>
+
+                        <CheckBox x:Name="YakishAiAutoSendWhatsAppCheckBox"
+                                  Margin="22,4,0,0"
+                                  Style="{StaticResource DarkCheckBoxStyle}">
+                            <TextBlock Text="WhatsApp mesajlarını taslak bırakmak yerine otomatik gönder" TextWrapping="Wrap" />
+                        </CheckBox>
                     </StackPanel>
                 </Border>
 

@@ -8,7 +8,10 @@ public enum QuickPreviewKind
     None,
     Math,
     UnitConversion,
-    Url
+    Url,
+    LocalCommand,
+    LocalStatus,
+    LocalUnrecognized
 }
 
 public sealed record QuickPreviewResult(
@@ -18,7 +21,9 @@ public sealed record QuickPreviewResult(
     string CopyText,
     string? SuggestedPrompt = null,
     string? SecondaryActionLabel = null,
-    string? SecondarySuggestedPrompt = null);
+    string? SecondarySuggestedPrompt = null,
+    int AutoExecuteDelayMs = 0,
+    bool IsErrorStatus = false);
 
 public static class QuickEvaluatorService
 {

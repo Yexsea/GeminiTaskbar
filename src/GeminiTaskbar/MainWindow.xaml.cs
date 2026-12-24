@@ -36,6 +36,10 @@ public partial class MainWindow : Window
     private readonly PowerAndGameMonitorService _perfMonitor;
     private readonly GlobalHotkeyService _globalHotkey = new();
     private readonly PromptHistoryService _promptHistory = new();
+    private readonly AppCatalogService _appCatalog = new();
+    private readonly LocalTimerService _localTimers = new();
+    private readonly WhatsAppAutomationService _whatsAppService = new();
+    private readonly YakishAiExecutorService _yakishAiExecutor;
 
     private AppSettings _settings;
     private BarThemePalette _theme;
@@ -53,6 +57,12 @@ public partial class MainWindow : Window
     private DispatcherTimer? _debouncedSaveTimer;
     private DispatcherTimer? _unfocusedClearTimer;
     private DispatcherTimer? _dissolveResumeTimer;
+    private DispatcherTimer? _yakishAiAutoTimer;
+    private DispatcherTimer? _yakishAiStatusHideTimer;
+    private YakishAiParsedCommand? _pendingYakishAiCommand;
+    private string? _pendingYakishAiRawText;
+    private bool _showingYakishAiStatus;
+    private bool _isExecutingYakishAi;
     private uint _taskbarCreatedMsg;
     private uint _focusInstanceMsg;
 
@@ -93,6 +103,7 @@ public partial class MainWindow : Window
         _perfMonitor = perfMonitor;
         _settings = settings;
         _theme = ThemeService.Resolve(settings.ThemeName);
+        _yakishAiExecutor = new YakishAiExecutorService(_appCatalog, _localTimers, _whatsAppService);
 
         SizeChanged += (_, _) => UpdatePillCornerRadius();
         Loaded += OnWindowLoaded;
@@ -216,6 +227,23 @@ public partial class MainWindow : Window
         };
         _dissolveResumeTimer.Tick += OnDissolveResumeTimerTick;
 
+        _yakishAiAutoTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+        _yakishAiAutoTimer.Tick += OnYakishAiAutoTimerTick;
+
+        _yakishAiStatusHideTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(1850)
+        };
+        _yakishAiStatusHideTimer.Tick += OnYakishAiStatusHideTick;
+
+        _localTimers.TimerCompleted += label =>
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_isShuttingDown) return;
+                _trayService?.ShowBalloonTip("YakishAI Sayaç", label, 5000);
+                ShowYakishAiStatusBadge($"⏰ {label}", isError: false, durationMs: 3200);
+            });
+
         RefreshEnvironmentAndPlaceholders();
 
         _ = Task.Run(async () =>
@@ -289,12 +317,17 @@ public partial class MainWindow : Window
         MenuProviderSubmenu.Items.Clear();
         var itemStyle = (Style)FindResource("DarkMenuItemStyle");
 
-        var providers = new[]
+        var providers = new List<(AiProvider, string)>
         {
             (AiProvider.Gemini, "Gemini (agy)"),
             (AiProvider.Claude, "Claude (claude)"),
             (AiProvider.ChatGpt, "ChatGPT (codex)")
         };
+
+        if (_settings.EnableExperimentalYakishAi)
+        {
+            providers.Add((AiProvider.YakishAi, "YakishAI (Yerel Komut)"));
+        }
 
         foreach (var (provider, label) in providers)
         {
@@ -332,9 +365,15 @@ public partial class MainWindow : Window
 
         _activeProvider = provider;
         _settings.ActiveProvider = AiProviderMetadata.ToKey(provider);
+        CancelYakishAiAutoExecute();
         if (provider != AiProvider.Gemini)
         {
             _agyService.ResetWarmGeminiConversation(onlyIfUsed: false);
+        }
+
+        if (provider == AiProvider.YakishAi)
+        {
+            _ = Task.Run(() => _appCatalog.GetEntries());
         }
 
         ApplyProviderVisuals();
@@ -412,6 +451,7 @@ public partial class MainWindow : Window
     {
         AiProvider.Claude => _settings.ClaudeModel,
         AiProvider.ChatGpt => _settings.ChatGptModel,
+        AiProvider.YakishAi => "0 MB Yerel",
         _ => _settings.AgyModel
     };
 
@@ -640,6 +680,7 @@ public partial class MainWindow : Window
 
         ApplyThemePalette();
         ApplyProviderVisuals();
+        BuildProviderSubmenu();
         SyncProviderSubmenuChecks();
         SyncThemeSubmenuChecks();
         _popups?.ApplyProvider(_activeProvider);
@@ -735,6 +776,14 @@ public partial class MainWindow : Window
 
     private void UpdateQuickPreviewBubble()
     {
+        if (_activeProvider == AiProvider.YakishAi && _settings.EnableExperimentalYakishAi)
+        {
+            UpdateYakishAiPreviewBubble();
+            return;
+        }
+
+        CancelYakishAiAutoExecute();
+
         if (!_settings.EnableQuickPreviewBubble || !_isFocused)
         {
             _popups?.HidePreview();
@@ -749,6 +798,179 @@ public partial class MainWindow : Window
         }
 
         _popups?.ShowPreview(result, _lastBaseSnapshot, _settings.OverlayGapPx, _settings.AnchorOverlayAboveBar, _currentBarRect);
+    }
+
+    private void UpdateYakishAiPreviewBubble()
+    {
+        string raw = PromptTextBox.Text;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            CancelYakishAiAutoExecute();
+            if (!_showingYakishAiStatus)
+            {
+                _popups?.HidePreview();
+            }
+
+            return;
+        }
+
+        // User started typing a fresh command — dismiss any previous status badge.
+        if (_showingYakishAiStatus)
+        {
+            _yakishAiStatusHideTimer?.Stop();
+            _showingYakishAiStatus = false;
+        }
+
+        if (!_isFocused)
+        {
+            CancelYakishAiAutoExecute();
+            _popups?.HidePreview();
+            return;
+        }
+
+        // Keep local calculator / unit converter / URL preview active in YakishAI mode too.
+        QuickPreviewResult? evalResult = QuickEvaluatorService.TryEvaluate(raw);
+        if (evalResult is not null)
+        {
+            CancelYakishAiAutoExecute();
+            if (_settings.EnableQuickPreviewBubble)
+            {
+                _popups?.ShowPreview(evalResult, _lastBaseSnapshot, _settings.OverlayGapPx, _settings.AnchorOverlayAboveBar, _currentBarRect);
+            }
+
+            return;
+        }
+
+        YakishAiParsedCommand? cmd = YakishAiCommandParser.TryParse(raw);
+        if (cmd is not null)
+        {
+            CancelYakishAiAutoExecute();
+
+            var preview = new QuickPreviewResult(
+                Kind: QuickPreviewKind.LocalCommand,
+                PrimaryText: cmd.Title,
+                SecondaryHint: cmd.Subtitle,
+                CopyText: string.Empty,
+                AutoExecuteDelayMs: 0);
+            _popups?.ShowPreview(preview, _lastBaseSnapshot, _settings.OverlayGapPx, _settings.AnchorOverlayAboveBar, _currentBarRect);
+            return;
+        }
+
+        CancelYakishAiAutoExecute();
+        if (raw.Trim().Length >= 3)
+        {
+            var fallback = new QuickPreviewResult(
+                Kind: QuickPreviewKind.LocalUnrecognized,
+                PrimaryText: "Komut tanınmadı",
+                SecondaryHint: "Uygulama aç/kapat, ses %, arama, sayaç veya WhatsApp yazın",
+                CopyText: string.Empty,
+                SuggestedPrompt: raw.Trim());
+            _popups?.ShowPreview(fallback, _lastBaseSnapshot, _settings.OverlayGapPx, _settings.AnchorOverlayAboveBar, _currentBarRect);
+        }
+        else
+        {
+            _popups?.HidePreview();
+        }
+    }
+
+    private void CancelYakishAiAutoExecute()
+    {
+        _yakishAiAutoTimer?.Stop();
+        _pendingYakishAiCommand = null;
+        _pendingYakishAiRawText = null;
+    }
+
+    private void OnYakishAiAutoTimerTick(object? sender, EventArgs e)
+    {
+        _yakishAiAutoTimer?.Stop();
+        YakishAiParsedCommand? cmd = _pendingYakishAiCommand;
+        string? rawText = _pendingYakishAiRawText;
+        _pendingYakishAiCommand = null;
+        _pendingYakishAiRawText = null;
+
+        if (_isShuttingDown || _isExecutingYakishAi || cmd is null || _activeProvider != AiProvider.YakishAi || !_settings.EnableExperimentalYakishAi)
+        {
+            return;
+        }
+
+        if (!string.Equals(PromptTextBox.Text, rawText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _ = ExecuteYakishAiCommandAsync(cmd, rawText ?? PromptTextBox.Text);
+    }
+
+    private async Task ExecuteYakishAiCommandAsync(YakishAiParsedCommand command, string originalInput)
+    {
+        if (_isExecutingYakishAi)
+        {
+            return;
+        }
+
+        _isExecutingYakishAi = true;
+        CancelYakishAiAutoExecute();
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(originalInput))
+            {
+                _promptHistory.Add(originalInput.Trim());
+            }
+
+            _isDissolvingUnfocused = true;
+            _dissolveResumeTimer?.Stop();
+            _typingOverlay?.ClearWithSparkleDissolve();
+            _dissolveResumeTimer?.Start();
+            _effectsController?.PlaySuccessShimmer(ActualWidth, _animationsSuspended);
+            UpdateInputUiState();
+
+            YakishAiExecutionResult result = await _yakishAiExecutor.ExecuteAsync(command, _settings);
+            if (_isShuttingDown)
+            {
+                return;
+            }
+
+            ShowYakishAiStatusBadge(
+                result.StatusBadgeText,
+                isError: !result.Success,
+                durationMs: result.Success ? Math.Max(1850, result.DisplayDurationMs) : Math.Max(2800, result.DisplayDurationMs),
+                subtitle: result.ErrorMessage);
+        }
+        finally
+        {
+            _isExecutingYakishAi = false;
+        }
+    }
+
+    private void ShowYakishAiStatusBadge(string title, bool isError, int durationMs = 1850, string? subtitle = null)
+    {
+        _showingYakishAiStatus = true;
+        _yakishAiStatusHideTimer?.Stop();
+        if (_yakishAiStatusHideTimer is not null)
+        {
+            _yakishAiStatusHideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 800, 6000));
+            _yakishAiStatusHideTimer.Start();
+        }
+
+        var statusResult = new QuickPreviewResult(
+            Kind: QuickPreviewKind.LocalStatus,
+            PrimaryText: title,
+            SecondaryHint: subtitle ?? string.Empty,
+            CopyText: string.Empty,
+            IsErrorStatus: isError);
+
+        _popups?.ShowPreview(statusResult, _lastBaseSnapshot, _settings.OverlayGapPx, _settings.AnchorOverlayAboveBar, _currentBarRect);
+    }
+
+    private void OnYakishAiStatusHideTick(object? sender, EventArgs e)
+    {
+        _yakishAiStatusHideTimer?.Stop();
+        _showingYakishAiStatus = false;
+        if (string.IsNullOrEmpty(PromptTextBox.Text))
+        {
+            _popups?.HidePreview();
+        }
     }
 
     private void RefreshEnvironmentAndPlaceholders()
@@ -832,8 +1054,14 @@ public partial class MainWindow : Window
 
     private void OnPreviewActionPromptSelected(string suggestedPrompt)
     {
+        CancelYakishAiAutoExecute();
         _popups?.HidePreview();
         _typingOverlay?.ClearWithLaunchWarp();
+        if (_activeProvider == AiProvider.YakishAi)
+        {
+            SwitchProvider(AiProvider.Gemini, animateLogo: true);
+        }
+
         if (_settings.PreferAgyQuickAnswer)
         {
             TriggerAgyQuickAnswer(suggestedPrompt);
@@ -862,11 +1090,11 @@ public partial class MainWindow : Window
                 _effectsController?.PlaySuccessShimmer(ActualWidth, _animationsSuspended);
 
                 _popups?.ShowUrlQuickAnswer(
-                    _activeProvider,
+                    _activeProvider == AiProvider.YakishAi ? AiProvider.Gemini : _activeProvider,
                     url,
                     isTranslate,
-                    GetActiveProviderModel(),
-                    GetActiveProviderExePath(),
+                    _activeProvider == AiProvider.YakishAi ? _settings.AgyModel : GetActiveProviderModel(),
+                    _activeProvider == AiProvider.YakishAi ? _settings.AgyExePath : GetActiveProviderExePath(),
                     _lastBaseSnapshot,
                     _settings.OverlayGapPx,
                     _currentBarRect.IsEmpty ? _lastBaseSnapshot?.BarRect : _currentBarRect,
@@ -951,10 +1179,10 @@ public partial class MainWindow : Window
         _effectsController?.PlaySuccessShimmer(ActualWidth, _animationsSuspended);
 
         _popups?.ShowQuickAnswer(
-            _activeProvider,
+            _activeProvider == AiProvider.YakishAi ? AiProvider.Gemini : _activeProvider,
             trimmed,
-            GetActiveProviderModel(),
-            GetActiveProviderExePath(),
+            _activeProvider == AiProvider.YakishAi ? _settings.AgyModel : GetActiveProviderModel(),
+            _activeProvider == AiProvider.YakishAi ? _settings.AgyExePath : GetActiveProviderExePath(),
             _lastBaseSnapshot,
             _settings.OverlayGapPx,
             _currentBarRect.IsEmpty ? _lastBaseSnapshot?.BarRect : _currentBarRect,
@@ -1079,6 +1307,8 @@ public partial class MainWindow : Window
         _environmentTimer?.Stop();
         _unfocusedClearTimer?.Stop();
         _dissolveResumeTimer?.Stop();
+        _yakishAiAutoTimer?.Stop();
+        _yakishAiStatusHideTimer?.Stop();
         _expandController?.Stop();
         if (_debouncedSaveTimer is { IsEnabled: true })
         {
@@ -1091,6 +1321,7 @@ public partial class MainWindow : Window
         _taskbarTracker.Dispose();
         _perfMonitor.Dispose();
         _trayService?.Dispose();
+        _localTimers.Dispose();
         _agyService.Dispose();
 
         // Ensure external WM_CLOSE (e.g., Inno Setup upgrade/uninstall) exits cleanly with no zombie process.
@@ -1156,15 +1387,15 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         AiProvider next = e.Delta < 0
-            ? AiProviderMetadata.Next(_activeProvider)
-            : AiProviderMetadata.Previous(_activeProvider);
+            ? AiProviderMetadata.Next(_activeProvider, _settings.EnableExperimentalYakishAi)
+            : AiProviderMetadata.Previous(_activeProvider, _settings.EnableExperimentalYakishAi);
         SwitchProvider(next, animateLogo: true, debounceSave: true);
     }
 
     private void IconHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        SwitchProvider(AiProviderMetadata.Next(_activeProvider), animateLogo: true);
+        SwitchProvider(AiProviderMetadata.Next(_activeProvider, _settings.EnableExperimentalYakishAi), animateLogo: true);
     }
 
     private void MicButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1395,16 +1626,24 @@ public partial class MainWindow : Window
         else if (key == Key.Tab && !altDown && !ctrlDown && string.IsNullOrEmpty(PromptTextBox.Text))
         {
             SwitchProvider(
-                shiftDown ? AiProviderMetadata.Previous(_activeProvider) : AiProviderMetadata.Next(_activeProvider),
+                shiftDown
+                    ? AiProviderMetadata.Previous(_activeProvider, _settings.EnableExperimentalYakishAi)
+                    : AiProviderMetadata.Next(_activeProvider, _settings.EnableExperimentalYakishAi),
                 animateLogo: true);
             e.Handled = true;
         }
-        else if (ctrlDown && !altDown && key is Key.D1 or Key.D2 or Key.D3)
+        else if (ctrlDown && !altDown && key is Key.D1 or Key.D2 or Key.D3 or Key.D4)
         {
+            if (key == Key.D4 && !_settings.EnableExperimentalYakishAi)
+            {
+                return;
+            }
+
             AiProvider target = key switch
             {
                 Key.D1 => AiProvider.Gemini,
                 Key.D2 => AiProvider.Claude,
+                Key.D4 => AiProvider.YakishAi,
                 _ => AiProvider.ChatGpt
             };
             SwitchProvider(target, animateLogo: true);
@@ -1418,6 +1657,9 @@ public partial class MainWindow : Window
         else if (key == Key.Escape)
         {
             e.Handled = true;
+            CancelYakishAiAutoExecute();
+            _showingYakishAiStatus = false;
+            _yakishAiStatusHideTimer?.Stop();
             _popups?.HidePreview();
             if (!string.IsNullOrEmpty(PromptTextBox.Text))
             {
@@ -1442,6 +1684,32 @@ public partial class MainWindow : Window
 
     private void DispatchSubmit(string text, bool altPressed, bool ctrlPressed)
     {
+        if (_activeProvider == AiProvider.YakishAi && _settings.EnableExperimentalYakishAi)
+        {
+            CancelYakishAiAutoExecute();
+            string trimmed = text.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                return;
+            }
+
+            YakishAiParsedCommand? cmd = YakishAiCommandParser.TryParse(trimmed);
+            if (cmd is not null)
+            {
+                _ = ExecuteYakishAiCommandAsync(cmd, trimmed);
+                return;
+            }
+
+            if (altPressed)
+            {
+                OnPreviewActionPromptSelected(trimmed);
+                return;
+            }
+
+            ShowYakishAiStatusBadge("Komut tanınmadı", isError: true, durationMs: 2200, subtitle: "Alt+Enter veya butonla Gemini'ye sorabilirsiniz");
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(text))
         {
             _ = TriggerGeminiAppAsync(string.Empty, startNewChat: false);

@@ -796,6 +796,12 @@ public partial class QuickAnswerWindow : Window
                 _responseBuilder.Append(result.FinalResponse);
             }
 
+            if (_responseBuilder.Length == 0)
+            {
+                _responseBuilder.Append(
+                    "Bu istekten metin yanıtı dönmedi. CLI güvenlik kısıtı (--sandbox) nedeniyle yerel uygulama açma/kapatma veya sistem komutları çalıştırılamaz. Yerel komutlar için Ayarlar → Deneysel altından **YakishAI** asistanını etkinleştirebilirsiniz.");
+            }
+
             RenderConversationDocument(autoScrollIfNearBottom: true);
             UpdateResponseMetaText();
             CopyButton.IsEnabled = _responseBuilder.Length > 0 || _completedTurns.Count > 0;

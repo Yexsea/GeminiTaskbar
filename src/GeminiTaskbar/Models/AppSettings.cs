@@ -61,6 +61,10 @@ public sealed class AppSettings
 
     public bool EnableExperimentalMultiline { get; set; } = true;
 
+    public bool EnableExperimentalYakishAi { get; set; } = false;
+
+    public bool YakishAiAutoSendWhatsApp { get; set; } = false;
+
     public bool EnableQuickPreviewBubble { get; set; } = true;
 
     public bool PreferAgyQuickAnswer { get; set; } = true;
@@ -130,6 +134,8 @@ public sealed class AppSettings
         EnablePowerSaverOnBattery = EnablePowerSaverOnBattery,
         EnableVoiceButton = EnableVoiceButton,
         EnableExperimentalMultiline = EnableExperimentalMultiline,
+        EnableExperimentalYakishAi = EnableExperimentalYakishAi,
+        YakishAiAutoSendWhatsApp = YakishAiAutoSendWhatsApp,
         EnableQuickPreviewBubble = EnableQuickPreviewBubble,
         PreferAgyQuickAnswer = PreferAgyQuickAnswer,
         AgyModel = AgyModel,
@@ -189,6 +195,7 @@ public sealed class AppSettings
         {
             "claude" => "Claude",
             "chatgpt" or "codex" or "openai" => "ChatGpt",
+            "yakishai" or "yakish" => EnableExperimentalYakishAi ? "YakishAi" : "Gemini",
             _ => "Gemini"
         };
 

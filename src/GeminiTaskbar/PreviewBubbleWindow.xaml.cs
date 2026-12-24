@@ -18,11 +18,22 @@ public partial class PreviewBubbleWindow : Window
     private const double ShadowMarginDip = 8.0;
     private const string CalculatorIconData = "M 4,2 L 12,2 C 13.1,2 14,2.9 14,4 L 14,12 C 14,13.1 13.1,14 12,14 L 4,14 C 2.9,14 2,13.1 2,12 L 2,4 C 2,2.9 2.9,2 4,2 Z M 4,4 L 4,6 L 12,6 L 12,4 Z M 4,8 L 6,8 L 6,10 L 4,10 Z M 7,8 L 9,8 L 9,10 L 7,10 Z M 10,8 L 12,8 L 12,12 L 10,12 Z M 4,11 L 6,11 L 6,12 L 4,12 Z M 7,11 L 9,11 L 9,12 L 7,12 Z";
     private const string UnitSwapIconData = "M 6.99,11 L 3,15 L 6.99,19 L 6.99,16 L 14,16 L 14,14 L 6.99,14 Z M 21,9 L 17.01,5 L 17.01,8 L 10,8 L 10,10 L 17.01,10 L 17.01,13 Z";
+    private const string LightningIconData = "M 13,2 L 4,14 L 11,14 L 10,22 L 20,10 L 13,10 Z";
+    private const string CheckIconData = "M 4,12 L 9,17 L 20,6 L 18.5,4.5 L 9,14 L 5.5,10.5 Z";
+    private const string ErrorIconData = "M 12,2 C 6.48,2 2,6.48 2,12 C 2,17.52 6.48,22 12,22 C 17.52,22 22,17.52 22,12 C 22,6.48 17.52,2 12,2 Z M 13,17 L 11,17 L 11,15 L 13,15 Z M 13,13 L 11,13 L 11,7 L 13,7 Z";
 
     private static readonly SolidColorBrush HoverOverlayBrush = CreateFrozenBrush(0x14, 0xFF, 0xFF, 0xFF);
     private static readonly SolidColorBrush DefaultHintBrush = CreateFrozenBrush(0xA6, 0xB4, 0xC0, 0xD6);
     private static readonly SolidColorBrush CopiedHintDarkBrush = CreateFrozenBrush(0xFF, 0x7E, 0xE7, 0x87);
     private static readonly SolidColorBrush CopiedHintLightBrush = CreateFrozenBrush(0xFF, 0x13, 0x73, 0x33);
+    private static readonly SolidColorBrush LocalAccentDarkBrush = CreateFrozenBrush(0xFF, 0x38, 0xBD, 0xF8);
+    private static readonly SolidColorBrush LocalAccentLightBrush = CreateFrozenBrush(0xFF, 0x02, 0x84, 0xC7);
+    private static readonly SolidColorBrush LocalBadgeDarkBrush = CreateFrozenBrush(0x28, 0x38, 0xBD, 0xF8);
+    private static readonly SolidColorBrush LocalBadgeLightBrush = CreateFrozenBrush(0x20, 0x02, 0x84, 0xC7);
+    private static readonly SolidColorBrush LocalErrorDarkBrush = CreateFrozenBrush(0xFF, 0xFF, 0x7B, 0x7B);
+    private static readonly SolidColorBrush LocalErrorLightBrush = CreateFrozenBrush(0xFF, 0xB9, 0x1C, 0x1C);
+    private static readonly SolidColorBrush LocalErrorBadgeDarkBrush = CreateFrozenBrush(0x26, 0xFF, 0x5C, 0x5C);
+    private static readonly SolidColorBrush LocalErrorBadgeLightBrush = CreateFrozenBrush(0x1F, 0xDC, 0x26, 0x26);
 
     private readonly DispatcherTimer _copiedResetTimer;
     private IntPtr _hwnd;
@@ -73,6 +84,7 @@ public partial class PreviewBubbleWindow : Window
         CardBorder.BorderBrush = palette.PopupBorder;
         PrimaryResultText.Foreground = palette.TextForeground;
         UrlDomainText.Foreground = palette.TextForeground;
+        LocalTitleText.Foreground = palette.TextForeground;
 
         _defaultHintBrush = palette.PopupSecondaryText;
         _hoverOverlayBrush = palette.IsDark
@@ -80,12 +92,18 @@ public partial class PreviewBubbleWindow : Window
             : CreateFrozenBrush(0x12, 0x10, 0x18, 0x28);
 
         SecondaryHintText.Foreground = _defaultHintBrush;
+        LocalSubtitleText.Foreground = _defaultHintBrush;
         ValueIconPath.Fill = palette.PopupAccentBrush;
         UrlIconPath.Fill = palette.PopupAccentBrush;
+        AutoTriggerProgressBar.Fill = palette.IsDark ? LocalAccentDarkBrush : LocalAccentLightBrush;
 
         SummarizeButton.Background = palette.PopupButtonBackground;
         SummarizeButton.BorderBrush = palette.PopupAccentBrush;
         SummarizeButton.Foreground = palette.TextForeground;
+
+        AskGeminiFallbackButton.Background = palette.PopupButtonBackground;
+        AskGeminiFallbackButton.BorderBrush = palette.IsDark ? LocalAccentDarkBrush : LocalAccentLightBrush;
+        AskGeminiFallbackButton.Foreground = palette.TextForeground;
 
         TranslateButton.Background = palette.PopupButtonBackground;
         TranslateButton.BorderBrush = palette.PopupBorder;
@@ -125,6 +143,8 @@ public partial class PreviewBubbleWindow : Window
         if (result.Kind == QuickPreviewKind.Url)
         {
             ValuePanel.Visibility = Visibility.Collapsed;
+            LocalCommandPanel.Visibility = Visibility.Collapsed;
+            StopAutoTriggerProgress();
             UrlPanel.Visibility = Visibility.Visible;
 
             UrlDomainText.Text = string.IsNullOrWhiteSpace(result.SecondaryHint)
@@ -143,9 +163,51 @@ public partial class PreviewBubbleWindow : Window
                 ? Visibility.Collapsed
                 : Visibility.Visible;
         }
+        else if (result.Kind is QuickPreviewKind.LocalCommand or QuickPreviewKind.LocalStatus or QuickPreviewKind.LocalUnrecognized)
+        {
+            ValuePanel.Visibility = Visibility.Collapsed;
+            UrlPanel.Visibility = Visibility.Collapsed;
+            LocalCommandPanel.Visibility = Visibility.Visible;
+
+            LocalTitleText.Text = result.PrimaryText;
+            LocalSubtitleText.Text = result.SecondaryHint;
+            LocalSubtitleText.Visibility = string.IsNullOrWhiteSpace(result.SecondaryHint)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+
+            bool isStatus = result.Kind == QuickPreviewKind.LocalStatus;
+            bool isError = result.IsErrorStatus;
+            if (isStatus && isError)
+            {
+                LocalIconPath.Data = Geometry.Parse(ErrorIconData);
+                LocalIconPath.Fill = _isDark ? LocalErrorDarkBrush : LocalErrorLightBrush;
+                LocalIconBadge.Background = _isDark ? LocalErrorBadgeDarkBrush : LocalErrorBadgeLightBrush;
+            }
+            else if (isStatus)
+            {
+                LocalIconPath.Data = Geometry.Parse(CheckIconData);
+                LocalIconPath.Fill = _isDark ? CopiedHintDarkBrush : CopiedHintLightBrush;
+                LocalIconBadge.Background = _isDark
+                    ? CreateFrozenBrush(0x26, 0x7E, 0xE7, 0x87)
+                    : CreateFrozenBrush(0x1E, 0x13, 0x73, 0x33);
+            }
+            else
+            {
+                LocalIconPath.Data = Geometry.Parse(LightningIconData);
+                LocalIconPath.Fill = _isDark ? LocalAccentDarkBrush : LocalAccentLightBrush;
+                LocalIconBadge.Background = _isDark ? LocalBadgeDarkBrush : LocalBadgeLightBrush;
+            }
+
+            AskGeminiFallbackButton.Visibility =
+                result.Kind == QuickPreviewKind.LocalUnrecognized && !string.IsNullOrWhiteSpace(result.SuggestedPrompt)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
         else
         {
             UrlPanel.Visibility = Visibility.Collapsed;
+            LocalCommandPanel.Visibility = Visibility.Collapsed;
+            StopAutoTriggerProgress();
             ValuePanel.Visibility = Visibility.Visible;
 
             ValueIconPath.Data = Geometry.Parse(
@@ -187,11 +249,40 @@ public partial class PreviewBubbleWindow : Window
             CardBorder.Opacity = 1.0;
             CardTranslate.Y = 0.0;
         }
+
+        if (result.Kind == QuickPreviewKind.LocalCommand && result.AutoExecuteDelayMs > 0)
+        {
+            StartAutoTriggerProgress(result.AutoExecuteDelayMs, contentWidth);
+        }
+        else
+        {
+            StopAutoTriggerProgress();
+        }
+    }
+
+    public void StopAutoTriggerProgress()
+    {
+        AutoTriggerProgressBar.BeginAnimation(WidthProperty, null);
+        AutoTriggerProgressBar.Width = 0;
+        AutoTriggerProgressTrack.Visibility = Visibility.Collapsed;
+    }
+
+    private void StartAutoTriggerProgress(int durationMs, double bubbleWidthDip)
+    {
+        double targetWidth = Math.Max(40, bubbleWidthDip - (ShadowMarginDip * 2) - 2);
+        AutoTriggerProgressTrack.Visibility = Visibility.Visible;
+        AutoTriggerProgressBar.BeginAnimation(WidthProperty, null);
+        AutoTriggerProgressBar.Width = 0;
+        AutoTriggerProgressBar.Fill = _isDark ? LocalAccentDarkBrush : LocalAccentLightBrush;
+
+        var anim = new DoubleAnimation(0, targetWidth, TimeSpan.FromMilliseconds(Math.Max(150, durationMs)));
+        AutoTriggerProgressBar.BeginAnimation(WidthProperty, anim);
     }
 
     public void HidePreview()
     {
         _copiedResetTimer.Stop();
+        StopAutoTriggerProgress();
         _currentResult = null;
 
         if (Visibility != Visibility.Visible || _isHiding)
@@ -385,6 +476,18 @@ public partial class PreviewBubbleWindow : Window
         {
             ActionPromptSelected?.Invoke(prompt);
         }
+    }
+
+    private void AskGeminiFallbackButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? prompt = _currentResult?.SuggestedPrompt;
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            return;
+        }
+
+        HidePreview();
+        ActionPromptSelected?.Invoke(prompt);
     }
 
     private static SolidColorBrush CreateFrozenBrush(byte a, byte r, byte g, byte b)
