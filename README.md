@@ -58,7 +58,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 | Paket Türü | Yaklaşık Boyut |
 | :--- | :--- |
-| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.5.0.exe`, .NET 9 gömülü) | ~55.5 MB |
+| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.5.1.exe`, .NET 9 gömülü) | ~55.5 MB |
 | Framework-dependent tek dosya publish (`.NET 9 Desktop Runtime` kurulu sistemlerde) | ~0.6 MB |
 
 **Performans notları:**
@@ -75,7 +75,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.5.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.5.1.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -87,10 +87,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.5.0
+.\installer\build-installer.ps1 -Version 1.5.1
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.5.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.5.1 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -181,7 +181,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 | Package Type | Approximate Size |
 | :--- | :--- |
-| Self-contained single-file installer (`GeminiTaskbar-Setup-1.5.0.exe`, includes .NET 9) | ~55.5 MB |
+| Self-contained single-file installer (`GeminiTaskbar-Setup-1.5.1.exe`, includes .NET 9) | ~55.5 MB |
 | Framework-dependent single-file publish (requires installed .NET 9 Desktop Runtime) | ~0.6 MB |
 
 **Performance notes:**
@@ -198,7 +198,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.5.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.5.1.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -210,10 +210,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.5.0
+.\installer\build-installer.ps1 -Version 1.5.1
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.5.0 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.5.1 -FrameworkDependent
 ```
 
 ### Build, Run & Publish

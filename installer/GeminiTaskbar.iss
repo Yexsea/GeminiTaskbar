@@ -1,6 +1,6 @@
 ; GeminiTaskbar Installer Script (Inno Setup 6)
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.0"
+  #define MyAppVersion "1.5.1"
 #endif
 
 #define MyAppName "GeminiTaskbar"

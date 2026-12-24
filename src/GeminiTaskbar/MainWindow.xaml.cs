@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private static readonly ConcurrentDictionary<string, BitmapImage> LogoCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly SolidColorBrush HoverActionBgDark = CreateFrozenBrush(0x36, 0xFF, 0xFF, 0xFF);
     private static readonly SolidColorBrush HoverActionBgLight = CreateFrozenBrush(0x18, 0x00, 0x00, 0x00);
+    private static readonly TimeSpan UnfocusedClearDelay = TimeSpan.FromSeconds(10);
 
     private readonly SettingsService _settingsService;
     private readonly StartupService _startupService;
@@ -49,6 +50,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _zOrderWatchdog;
     private DispatcherTimer? _environmentTimer;
     private DispatcherTimer? _debouncedSaveTimer;
+    private DispatcherTimer? _unfocusedClearTimer;
     private uint _taskbarCreatedMsg;
     private uint _focusInstanceMsg;
 
@@ -198,6 +200,12 @@ public partial class MainWindow : Window
             _debouncedSaveTimer.Stop();
             TrySaveSettings(_settings);
         };
+
+        _unfocusedClearTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = UnfocusedClearDelay
+        };
+        _unfocusedClearTimer.Tick += OnUnfocusedClearTimerTick;
 
         RefreshEnvironmentAndPlaceholders();
 
@@ -565,6 +573,7 @@ public partial class MainWindow : Window
     {
         _popups?.HidePreview();
         _popups?.CheckQuickAnswerOutsideFocus();
+        StartUnfocusedClearTimerIfNeeded();
         OnTaskbarActivated();
     }
 
@@ -1059,6 +1068,7 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _zOrderWatchdog?.Stop();
         _environmentTimer?.Stop();
+        _unfocusedClearTimer?.Stop();
         _expandController?.Stop();
         if (_debouncedSaveTimer is { IsEnabled: true })
         {
@@ -1180,6 +1190,7 @@ public partial class MainWindow : Window
     private void PromptTextBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         _isFocused = true;
+        CancelUnfocusedClearTimer();
         UpdatePillVisualState();
         UpdateInputUiState();
 
@@ -1195,6 +1206,56 @@ public partial class MainWindow : Window
         _isFocused = false;
         UpdatePillVisualState();
         UpdateInputUiState();
+        StartUnfocusedClearTimerIfNeeded();
+    }
+
+    private void StartUnfocusedClearTimerIfNeeded()
+    {
+        if (_unfocusedClearTimer is null)
+        {
+            return;
+        }
+
+        if (_isShuttingDown ||
+            _isFocused ||
+            _isSending ||
+            _isSettingsOpen ||
+            _popups?.IsMultilineVisible == true ||
+            string.IsNullOrEmpty(PromptTextBox.Text))
+        {
+            _unfocusedClearTimer.Stop();
+            return;
+        }
+
+        _unfocusedClearTimer.Stop();
+        _unfocusedClearTimer.Start();
+    }
+
+    private void CancelUnfocusedClearTimer() =>
+        _unfocusedClearTimer?.Stop();
+
+    private void OnUnfocusedClearTimerTick(object? sender, EventArgs e)
+    {
+        _unfocusedClearTimer?.Stop();
+
+        if (_isShuttingDown ||
+            _isFocused ||
+            _isSending ||
+            _isSettingsOpen ||
+            _popups?.IsMultilineVisible == true ||
+            string.IsNullOrEmpty(PromptTextBox.Text))
+        {
+            return;
+        }
+
+        _promptHistory.Add(PromptTextBox.Text);
+        _preservedMultilineDraft = null;
+        _preservedMultilineSingleLineKey = null;
+        _popups?.HidePreview();
+        _typingOverlay?.ClearWithSparkleDissolve();
+        UpdateInputUiState();
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            _expandController?.UpdateTarget(_lastBaseSnapshot, _settings, _isFocused, _animationsSuspended));
     }
 
     private void PromptTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1209,6 +1270,15 @@ public partial class MainWindow : Window
         {
             _preservedMultilineDraft = null;
             _preservedMultilineSingleLineKey = null;
+        }
+
+        if (string.IsNullOrEmpty(PromptTextBox.Text))
+        {
+            CancelUnfocusedClearTimer();
+        }
+        else if (!_isFocused)
+        {
+            StartUnfocusedClearTimerIfNeeded();
         }
 
         UpdateInputUiState();
