@@ -175,11 +175,24 @@ public sealed class DynamicPlaceholderService
         return AppContextCategory.General;
     }
 
+    private static readonly string[] YakishAiPhrases =
+    [
+        "Chrome'u kapat...",
+        "Spotify'ı aç...",
+        "Sesi %30 yap...",
+        "YouTube'da ara...",
+        "5 dk sayaç kur...",
+        "WP'den mesaj yaz",
+        "İndirilenleri aç",
+        "Sonraki şarkı..."
+    ];
+
     private static readonly HashSet<string> ProviderLeadPhrases = new(StringComparer.OrdinalIgnoreCase)
     {
         "Gemini'ye sor...",
         "Claude'a sor...",
-        "ChatGPT'ye sor..."
+        "ChatGPT'ye sor...",
+        "YakishAI'a komut..."
     };
 
     public static IReadOnlyList<string> BuildContextualPlaceholders(
@@ -219,12 +232,17 @@ public sealed class DynamicPlaceholderService
         if (normalizedLead is not null)
         {
             AddRangeUnique([normalizedLead]);
-        }
 
-        AddRangeUnique(userPlaceholders, filterOtherProviders: true);
+            if (string.Equals(normalizedLead, "YakishAI'a komut...", StringComparison.OrdinalIgnoreCase))
+            {
+                AddRangeUnique(Shuffle(YakishAiPhrases));
+                return result;
+            }
+        }
 
         if (!enableDynamic)
         {
+            AddRangeUnique(userPlaceholders, filterOtherProviders: true);
             if (result.Count == 0)
             {
                 AddRangeUnique(Models.AppSettings.CreateDefaultPlaceholders());
@@ -237,15 +255,17 @@ public sealed class DynamicPlaceholderService
         var categoryPhrases = GetCategoryPhrases(category);
         var timePhrases = GetTimeOfDayPhrases(localNow.Hour);
 
-        int seed = localNow.DayOfYear * 24 + localNow.Hour;
-        AddRangeUnique(Rotate(categoryPhrases, seed));
-        AddRangeUnique(Rotate(timePhrases, seed));
+        int leadCount = result.Count;
+        AddRangeUnique(userPlaceholders, filterOtherProviders: true);
+        AddRangeUnique(categoryPhrases);
+        AddRangeUnique(timePhrases);
 
         if (result.Count == 0)
         {
             AddRangeUnique(Models.AppSettings.CreateDefaultPlaceholders());
         }
 
+        ShuffleRangeInPlace(result, leadCount);
         return result;
     }
 
@@ -268,17 +288,29 @@ public sealed class DynamicPlaceholderService
         _ => Array.Empty<string>()
     };
 
-    private static IEnumerable<string> Rotate(string[] source, int seed)
+    private static string[] Shuffle(string[] source)
     {
-        if (source.Length == 0)
+        if (source.Length <= 1)
         {
-            yield break;
+            return source;
         }
 
-        int offset = Math.Abs(seed) % source.Length;
-        for (int i = 0; i < source.Length; i++)
+        var copy = (string[])source.Clone();
+        for (int i = copy.Length - 1; i > 0; i--)
         {
-            yield return source[(offset + i) % source.Length];
+            int j = Random.Shared.Next(i + 1);
+            (copy[i], copy[j]) = (copy[j], copy[i]);
+        }
+
+        return copy;
+    }
+
+    private static void ShuffleRangeInPlace(List<string> list, int startIndex)
+    {
+        for (int i = list.Count - 1; i > startIndex; i--)
+        {
+            int j = Random.Shared.Next(startIndex, i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
         }
     }
 }
