@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush HoverActionBgDark = CreateFrozenBrush(0x36, 0xFF, 0xFF, 0xFF);
     private static readonly SolidColorBrush HoverActionBgLight = CreateFrozenBrush(0x18, 0x00, 0x00, 0x00);
     private static readonly TimeSpan UnfocusedClearDelay = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DissolvePlaceholderResumeDelay = TimeSpan.FromMilliseconds(700);
 
     private readonly SettingsService _settingsService;
     private readonly StartupService _startupService;
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _environmentTimer;
     private DispatcherTimer? _debouncedSaveTimer;
     private DispatcherTimer? _unfocusedClearTimer;
+    private DispatcherTimer? _dissolveResumeTimer;
     private uint _taskbarCreatedMsg;
     private uint _focusInstanceMsg;
 
@@ -59,6 +61,7 @@ public partial class MainWindow : Window
 
     private bool _isHovered;
     private bool _isFocused;
+    private bool _isDissolvingUnfocused;
     private bool _isSending;
     private bool _isShuttingDown;
     private bool _isSettingsOpen;
@@ -206,6 +209,12 @@ public partial class MainWindow : Window
             Interval = UnfocusedClearDelay
         };
         _unfocusedClearTimer.Tick += OnUnfocusedClearTimerTick;
+
+        _dissolveResumeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = DissolvePlaceholderResumeDelay
+        };
+        _dissolveResumeTimer.Tick += OnDissolveResumeTimerTick;
 
         RefreshEnvironmentAndPlaceholders();
 
@@ -713,8 +722,8 @@ public partial class MainWindow : Window
         bool showFollowUpHint = _hasActiveQuickConversation && !hasText;
         FollowUpHintText.Visibility = showFollowUpHint ? Visibility.Visible : Visibility.Collapsed;
 
-        bool pausePlaceholder = hasText || _isFocused || showFollowUpHint;
-        PlaceholderControl.SetPaused(pausePlaceholder, instant: hasText || showFollowUpHint);
+        bool pausePlaceholder = hasText || _isFocused || showFollowUpHint || _isDissolvingUnfocused;
+        PlaceholderControl.SetPaused(pausePlaceholder, instant: hasText || showFollowUpHint || _isDissolvingUnfocused);
 
         bool showSend = hasText;
         bool showMic = !hasText && _settings.EnableVoiceButton;
@@ -1069,6 +1078,7 @@ public partial class MainWindow : Window
         _zOrderWatchdog?.Stop();
         _environmentTimer?.Stop();
         _unfocusedClearTimer?.Stop();
+        _dissolveResumeTimer?.Stop();
         _expandController?.Stop();
         if (_debouncedSaveTimer is { IsEnabled: true })
         {
@@ -1191,6 +1201,7 @@ public partial class MainWindow : Window
     {
         _isFocused = true;
         CancelUnfocusedClearTimer();
+        CancelDissolvePlaceholderHold();
         UpdatePillVisualState();
         UpdateInputUiState();
 
@@ -1234,6 +1245,27 @@ public partial class MainWindow : Window
     private void CancelUnfocusedClearTimer() =>
         _unfocusedClearTimer?.Stop();
 
+    private void CancelDissolvePlaceholderHold()
+    {
+        _dissolveResumeTimer?.Stop();
+        _isDissolvingUnfocused = false;
+    }
+
+    private void OnDissolveResumeTimerTick(object? sender, EventArgs e)
+    {
+        _dissolveResumeTimer?.Stop();
+        if (!_isDissolvingUnfocused)
+        {
+            return;
+        }
+
+        _isDissolvingUnfocused = false;
+        if (!_isShuttingDown)
+        {
+            UpdateInputUiState();
+        }
+    }
+
     private void OnUnfocusedClearTimerTick(object? sender, EventArgs e)
     {
         _unfocusedClearTimer?.Stop();
@@ -1252,8 +1284,14 @@ public partial class MainWindow : Window
         _preservedMultilineDraft = null;
         _preservedMultilineSingleLineKey = null;
         _popups?.HidePreview();
+
+        // Hold placeholder paused while SparkleDissolve plays so the burst matches Esc cleanly
+        // and leaves a brief visual beat before the next placeholder phrase begins typing.
+        _isDissolvingUnfocused = true;
+        _dissolveResumeTimer?.Stop();
         _typingOverlay?.ClearWithSparkleDissolve();
         UpdateInputUiState();
+        _dissolveResumeTimer?.Start();
         Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             _expandController?.UpdateTarget(_lastBaseSnapshot, _settings, _isFocused, _animationsSuspended));
     }
