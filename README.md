@@ -11,6 +11,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 - **Görev çubuğu entegrasyonu:** Görev çubuğunun arama alanını takip ederek üzerine veya boşluğa hizalanır; yazı yazdıkça otomatik genişler (`AutoExpand`). Uyku/uyanma (sleep/wake) sonrasında görev çubuğu ve kısayol bağlantısını otomatik kurtarır.
 - **Çoklu sağlayıcı desteği & imza renkler:** Sağ tık menüsü, boşken `Tab` veya `Ctrl + 1·2·3` ile **Gemini** (`agy`), **Claude** (`claude`) ve **ChatGPT** (`codex`) arasında anında geçiş yapabilir; her sağlayıcı kendi logosunu, vurgu imzasını ve kenarlık renk paletini kullanır.
+- **Deneysel: YakishAI yerel komut asistanı (`0 MB`, `Ctrl + 4`):** Ayarlar'dan isteğe bağlı etkinleştirilebilen 4. yerel asistan. Hiçbir yerel dil modeli indirmeden uygulama/klasör açma ve nazik/zorla kapatma, kesin ses ve parlaklık yüzdesi, medya/Spotify kontrolü, 20+ site içi hızlı arama, pencere/güç yönetimi, anlık sistem durumu (`pil`, `ram`, `disk`, `saat`), zamanlayıcı/notlar ve güvenli taslak modlu WhatsApp otomasyonu sunar (yalnızca `Enter` ile çalışır).
 - **Windows 11 Fluent Hızlı Yanıt penceresi (`QuickAnswerWindow`):**
   - Windows 11 yerel flyout estetiğinde sadeleştirilmiş başlık (`Segoe Fluent Icons` tuşları), 2 px akış çubuğu, sağa hizalı kullanıcı mesaj balonları ve zengin **Markdown** (başlık, alıntı, liste, tek tıkla kopyalanabilen kod blokları) ile canlı akış sunar.
   - **Tek noktadan çok turlu sohbet:** Tüm sorular ve devam mesajları doğrudan alttaki görev çubuğu alanından yazılır; Hızlı Yanıt penceresi odağı çalmadan yukarıda açılır ve aynı sohbette kesintisiz devam eder.
@@ -26,9 +27,9 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 - **Çok satırlı giriş, sesli giriş & yapılandırılabilir genel kısayol:** Çok satırlı giriş penceresi (`MultilineInputWindow`), sağlayıcıdan bağımsız **`Win + H` Windows Sesle Yazma** mikrofon butonu ve Ayarlar'dan seçilebilen genel odak kısayolu (varsayılan **`Ctrl + Alt + Space`** — VS Code / Visual Studio / Excel ile çakışmaz).
 - **Tam Açık/Koyu tema uyumu (6 tema):** `GeminiGlass` (yarı saydam cam), `Auto` (Windows 11 koyu/açık otomatik), `OledBlack`, `NeonPurple`, `IceWhite` ve `SystemAccent` (Windows vurgu rengi) — ana çubuk, açılır pencereler ve **Ayarlar penceresi** dahil tüm yüzeylere canlı önizleme ile uygulanır.
 - **Görsel efektler:** Aurora kenarlık, manyetik logo, akıcı imleç (`SmoothCaret`), parıltı dağılma efekti (`SparkleDissolve`) ve özelleştirilebilir yazma/düşme hızları.
-- **Bağlama duyarlı dinamik placeholder'lar:** Günün saatine ve öndeki aktif uygulamaya (kodlama, tarayıcı, yazma, tablo, iletişim, medya) göre önerilen metinleri otomatik günceller.
+- **Bağlama duyarlı dinamik placeholder'lar:** Her sağlayıcı önce kendi mesajını gösterir; ardından günün saatine ve öndeki aktif uygulamaya göre önerilen metinleri rastgele sırada döndürür.
 - **Pil ve oyun modu (`PowerAndGameMonitorService`):** Saf Win32 (`GetSystemPowerStatus` + `CreateToolhelp32Snapshot`) kullanarak pilde animasyonları kısar; tam ekran D3D veya bilinen oyunlar algılandığında animasyonları duraklatır (DND).
-- **Saf Win32 sistem tepsisi, ayarlar ve DPI:** WinForms bağımlılığı olmadan `Shell_NotifyIconW` sistem tepsisi menüsü, CLI durum kontrolüne sahip ayarlar penceresi, tekil `HKCU\Run` otomatik başlatma, Per-Monitor V2 DPI desteği ve **`140+` birim testi**.
+- **Saf Win32 sistem tepsisi, ayarlar ve DPI:** WinForms bağımlılığı olmadan `Shell_NotifyIconW` sistem tepsisi menüsü, CLI durum kontrolüne sahip ayarlar penceresi, tekil `HKCU\Run` otomatik başlatma, Per-Monitor V2 DPI desteği ve **`290+` birim testi**.
 
 ### Klavye Kısayolları
 
@@ -36,7 +37,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 | :--- | :--- |
 | `Ctrl + Alt + Space` *(değiştirilebilir)* | Her yerden çubuğa odaklan |
 | `↑` / `↓` | Önceki istem geçmişinde gezin |
-| `Tab` (boşken) / `Ctrl + 1·2·3` | Sağlayıcı değiştir (Gemini / Claude / ChatGPT) |
+| `Tab` (boşken) / `Ctrl + 1·2·3·4` | Sağlayıcı değiştir (Gemini / Claude / ChatGPT / YakishAI) |
 | `Shift + Enter` | Çok satırlı editör / yeni satır |
 | `Alt + Enter` | Masaüstü Gemini uygulaması |
 | `Ctrl + Shift + C` | Hızlı Yanıt'ta son yanıtı kopyala |
@@ -58,7 +59,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 | Paket Türü | Yaklaşık Boyut |
 | :--- | :--- |
-| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.5.1.exe`, .NET 9 gömülü) | ~55.5 MB |
+| Self-contained tek dosya kurulum (`GeminiTaskbar-Setup-1.6.0.exe`, .NET 9 gömülü) | ~55.5 MB |
 | Framework-dependent tek dosya publish (`.NET 9 Desktop Runtime` kurulu sistemlerde) | ~0.6 MB |
 
 **Performans notları:**
@@ -75,7 +76,7 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ### Kurulum (Önerilen)
 
-[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.5.1.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
+[Releases](https://github.com/Yexsea/GeminiTaskbar/releases) sayfasından `GeminiTaskbar-Setup-1.6.0.exe` dosyasını indirip çalıştırın. Kurulum sihirbazı:
 
 - **Self-contained** olduğu için ek olarak .NET 9 kurulumu gerektirmez.
 - Yönetici izni istemeden kullanıcı dizinine (`%LocalAppData%\Programs\GeminiTaskbar`) kurulur.
@@ -87,10 +88,10 @@ A Windows taskbar overlay bar with multi-provider quick answers, animated placeh
 
 ```powershell
 # Self-contained (ek runtime gerekmez)
-.\installer\build-installer.ps1 -Version 1.5.1
+.\installer\build-installer.ps1 -Version 1.6.0
 
 # Framework-dependent (küçük boyut, .NET 9 Desktop Runtime gerekir)
-.\installer\build-installer.ps1 -Version 1.5.1 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.6.0 -FrameworkDependent
 ```
 
 ### Derleme, Çalıştırma ve Yayınlama
@@ -134,6 +135,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 - **Taskbar integration:** Tracks the Windows taskbar search slot and expands smoothly as you type (`AutoExpand`). Includes automatic sleep/wake recovery for taskbar tracking and hotkey registration.
 - **Multi-provider support & accent signatures:** Switch instantly between **Gemini** (`agy`), **Claude** (`claude`), and **ChatGPT** (`codex`) via the context menu, `Tab` when empty, or `Ctrl + 1·2·3` — each with its own icon, accent signature, and aurora border palette.
+- **Experimental: YakishAI local command assistant (`0 MB`, `Ctrl + 4`):** Optional 4th local assistant toggled in Settings. Runs with zero model RAM footprint for Start Menu app/folder launch & graceful/force close, exact CoreAudio volume & display brightness, media/Spotify controls, 20+ site searches, window/power controls, live system status (`battery`, `ram`, `disk`, `time`), timers/notes, and safe draft-mode WhatsApp automation (executes only on `Enter`).
 - **Windows 11 Fluent Quick Answer flyout (`QuickAnswerWindow`):**
   - Minimal native Windows 11 flyout layout with `Segoe Fluent Icons` header actions, a 2 px indeterminate progress glide, compact right-aligned user chat bubbles, and rich **Markdown** (headings, blockquotes, lists, and 1-click-copy code blocks).
   - **Single-bar multi-turn chat:** Every initial prompt and follow-up is typed exclusively in the taskbar bar below — the flyout opens non-intrusively (`ShowActivated="False"`) without stealing focus and seamlessly continues the active conversation.
@@ -149,9 +151,9 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 - **Multiline, voice input & configurable global hotkey:** Multiline input dialog (`MultilineInputWindow`), provider-agnostic **`Win + H` Windows Voice Typing** microphone button, and a configurable global focus hotkey in Settings (defaults to **`Ctrl + Alt + Space`** to avoid VS Code / Visual Studio / Excel conflicts).
 - **Full Light/Dark theme parity (6 themes):** `GeminiGlass`, `Auto` (follows Windows 11 dark/light mode), `OledBlack`, `NeonPurple`, `IceWhite`, and `SystemAccent` applied with live preview across the bar, popups, and **Settings window**.
 - **Visual effects:** Aurora border, magnetic logo, smooth caret, sparkle dissolve, and configurable typing/drop timings.
-- **Context-aware dynamic placeholders:** Rotates suggestions based on the time of day and foreground app category (coding, browser, writing, spreadsheet, communication, media).
+- **Context-aware dynamic placeholders:** Always shows the active provider's lead phrase first, then shuffles time-of-day and foreground-app suggestions randomly.
 - **Power & game monitor (`PowerAndGameMonitorService`):** Uses pure Win32 (`GetSystemPowerStatus` + `CreateToolhelp32Snapshot`) to throttle animations on battery and pause automatically (DND) during fullscreen D3D or known games.
-- **Pure Win32 tray icon, settings & DPI:** Zero-WinForms `Shell_NotifyIconW` system tray menu, settings dialog with live CLI readiness indicators, single `HKCU\Run` startup registration, Per-Monitor V2 DPI support, and **`140+` unit tests**.
+- **Pure Win32 tray icon, settings & DPI:** Zero-WinForms `Shell_NotifyIconW` system tray menu, settings dialog with live CLI readiness indicators, single `HKCU\Run` startup registration, Per-Monitor V2 DPI support, and **`290+` unit tests**.
 
 ### Keyboard Shortcuts
 
@@ -159,7 +161,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 | :--- | :--- |
 | `Ctrl + Alt + Space` *(configurable)* | Focus the bar from anywhere |
 | `↑` / `↓` | Browse previous prompt history |
-| `Tab` (when empty) / `Ctrl + 1·2·3` | Switch provider (Gemini / Claude / ChatGPT) |
+| `Tab` (when empty) / `Ctrl + 1·2·3·4` | Switch provider (Gemini / Claude / ChatGPT / YakishAI) |
 | `Shift + Enter` | Open multiline editor / insert newline |
 | `Alt + Enter` | Send to desktop Gemini app |
 | `Ctrl + Shift + C` | Copy the latest reply in Quick Answer |
@@ -181,7 +183,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 | Package Type | Approximate Size |
 | :--- | :--- |
-| Self-contained single-file installer (`GeminiTaskbar-Setup-1.5.1.exe`, includes .NET 9) | ~55.5 MB |
+| Self-contained single-file installer (`GeminiTaskbar-Setup-1.6.0.exe`, includes .NET 9) | ~55.5 MB |
 | Framework-dependent single-file publish (requires installed .NET 9 Desktop Runtime) | ~0.6 MB |
 
 **Performance notes:**
@@ -198,7 +200,7 @@ dotnet publish src/GeminiTaskbar/GeminiTaskbar.csproj -c Release -r win-x64 -p:P
 
 ### Installation (Recommended)
 
-Download and run `GeminiTaskbar-Setup-1.5.1.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
+Download and run `GeminiTaskbar-Setup-1.6.0.exe` from the [Releases](https://github.com/Yexsea/GeminiTaskbar/releases) page. The setup wizard:
 
 - Is **self-contained** and requires no separate .NET 9 runtime installation.
 - Installs per-user (`%LocalAppData%\Programs\GeminiTaskbar`) without requiring administrator privileges.
@@ -210,10 +212,10 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 
 ```powershell
 # Self-contained (no extra runtime required)
-.\installer\build-installer.ps1 -Version 1.5.1
+.\installer\build-installer.ps1 -Version 1.6.0
 
 # Framework-dependent (small size, requires .NET 9 Desktop Runtime)
-.\installer\build-installer.ps1 -Version 1.5.1 -FrameworkDependent
+.\installer\build-installer.ps1 -Version 1.6.0 -FrameworkDependent
 ```
 
 ### Build, Run & Publish
